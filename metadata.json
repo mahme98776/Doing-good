@@ -1,0 +1,6 @@
+{
+  "name": "القرآن الكريم والقبلة",
+  "description": "تطبيق إسلامي شامل للقرآن الكريم، التلاوات الصوتية، التفاسير المعتمدة، تحديد اتجاه القبلة، والبحث المتقدم",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

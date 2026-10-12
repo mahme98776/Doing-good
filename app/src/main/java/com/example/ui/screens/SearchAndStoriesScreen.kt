@@ -1,0 +1,663 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.QuranRepository
+import com.example.model.*
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldContainer
+import com.example.ui.theme.IslamicGold
+import com.example.viewmodel.SearchCategory
+import com.example.viewmodel.SearchResultState
+
+@Composable
+fun SearchAndStoriesScreen(
+  searchQuery: String,
+  searchCategory: SearchCategory,
+  searchResults: SearchResultState,
+  onQueryChange: (String) -> Unit,
+  onCategoryChange: (SearchCategory) -> Unit,
+  onSelectSurah: (Surah) -> Unit,
+  onPlayAyah: (Ayah, Surah) -> Unit,
+  onShowTafsir: (Ayah, Surah) -> Unit,
+  bookmarks: List<Bookmark>,
+  tasbihCount: Int,
+  selectedTasbihPhrase: String,
+  tasbihPhrases: List<String>,
+  onIncrementTasbih: () -> Unit,
+  onResetTasbih: () -> Unit,
+  onSelectTasbihPhrase: (String) -> Unit,
+  onSelectBookmark: (Bookmark) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  var activeMainSection by remember { mutableIntStateOf(0) }
+  val sections = listOf(
+    "البحث في القرآن والسنّة",
+    "المحفوظات (${bookmarks.size})",
+    "الأذكار والسبحة"
+  )
+
+  Column(
+    modifier = modifier
+      .fillMaxSize()
+      .padding(horizontal = 14.dp)
+  ) {
+    Spacer(modifier = Modifier.height(6.dp))
+
+    // Top 3-section Segmented Tabs
+    TabRow(
+      selectedTabIndex = activeMainSection,
+      containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+      contentColor = EmeraldPrimary,
+      modifier = Modifier.clip(RoundedCornerShape(12.dp))
+    ) {
+      sections.forEachIndexed { index, title ->
+        Tab(
+          selected = activeMainSection == index,
+          onClick = { activeMainSection = index },
+          text = {
+            Text(
+              text = title,
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = if (activeMainSection == index) FontWeight.Bold else FontWeight.Normal
+            )
+          }
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    when (activeMainSection) {
+      0 -> SearchAndStoriesContent(
+        searchQuery = searchQuery,
+        searchCategory = searchCategory,
+        searchResults = searchResults,
+        onQueryChange = onQueryChange,
+        onCategoryChange = onCategoryChange,
+        onSelectSurah = onSelectSurah,
+        onPlayAyah = onPlayAyah,
+        onShowTafsir = onShowTafsir
+      )
+      1 -> BookmarksSection(bookmarks = bookmarks, onSelect = onSelectBookmark)
+      2 -> Column(modifier = Modifier.fillMaxSize()) {
+        TasbihSection(
+          count = tasbihCount,
+          selectedPhrase = selectedTasbihPhrase,
+          phrases = tasbihPhrases,
+          onIncrement = onIncrementTasbih,
+          onReset = onResetTasbih,
+          onSelectPhrase = onSelectTasbihPhrase
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun SearchAndStoriesContent(
+  searchQuery: String,
+  searchCategory: SearchCategory,
+  searchResults: SearchResultState,
+  onQueryChange: (String) -> Unit,
+  onCategoryChange: (SearchCategory) -> Unit,
+  onSelectSurah: (Surah) -> Unit,
+  onPlayAyah: (Ayah, Surah) -> Unit,
+  onShowTafsir: (Ayah, Surah) -> Unit
+) {
+  var selectedStoryDetail by remember { mutableStateOf<IslamicStory?>(null) }
+  var selectedHadithDetail by remember { mutableStateOf<HadithItem?>(null) }
+
+  val popularWords = listOf("الله", "الصلاة", "الصبر", "الوالدين", "الجنة", "الاستغفار", "الرحمن", "موسى", "إبراهيم", "يوسف")
+
+  LazyColumn(
+    modifier = Modifier.fillMaxSize(),
+    verticalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
+    // Search Box for Words and Verses
+    item {
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = onQueryChange,
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("search_main_input"),
+        placeholder = { Text("ابحث عن أي كلمة في القرآن الكريم أو السنّة...") },
+        leadingIcon = {
+          Icon(imageVector = Icons.Default.Search, contentDescription = "بحث", tint = EmeraldPrimary)
+        },
+        trailingIcon = {
+          if (searchQuery.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }) {
+              Icon(imageVector = Icons.Default.Clear, contentDescription = "مسح")
+            }
+          }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+          focusedBorderColor = EmeraldPrimary,
+          unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+        )
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+    }
+
+    // Popular Quranic words quick chips
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "كلمات وموضوعات قرآنية شائعة:",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+      Spacer(modifier = Modifier.height(4.dp))
+      LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        items(popularWords) { word ->
+          SuggestionChip(
+            onClick = { onQueryChange(word) },
+            label = { Text(word, style = MaterialTheme.typography.labelSmall) }
+          )
+        }
+      }
+      Spacer(modifier = Modifier.height(2.dp))
+    }
+
+    // Category Selector
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        SearchCategory.entries.forEach { cat ->
+          FilterChip(
+            selected = searchCategory == cat,
+            onClick = { onCategoryChange(cat) },
+            label = { Text(cat.titleArabic, style = MaterialTheme.typography.labelSmall) },
+            modifier = Modifier.testTag("filter_chip_${cat.name}")
+          )
+        }
+      }
+    }
+
+    // Search Results
+    if (searchQuery.isNotBlank()) {
+      val totalResults = searchResults.matchingAyahs.size +
+          searchResults.matchingHadiths.size +
+          searchResults.matchingStories.size
+
+      item {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = GoldContainer,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "نتائج البحث عن كلمة «$searchQuery» في القرآن والسنّة: $totalResults نتيجة",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = IslamicGold,
+            modifier = Modifier.padding(10.dp)
+          )
+        }
+      }
+
+      // Matching Quran Verses
+      if (searchResults.matchingAyahs.isNotEmpty()) {
+        item {
+          Text(
+            text = "📖 مواضع الآيات الكريمة في القرآن الكريم (${searchResults.matchingAyahs.size}):",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldPrimary
+          )
+        }
+        items(searchResults.matchingAyahs) { (surah, ayah) ->
+          AyahSearchResultCard(
+            surah = surah,
+            ayah = ayah,
+            onOpenSurah = { onSelectSurah(surah) },
+            onPlay = { onPlayAyah(ayah, surah) },
+            onTafsir = { onShowTafsir(ayah, surah) }
+          )
+        }
+      }
+
+      // Matching Hadiths
+      if (searchResults.matchingHadiths.isNotEmpty()) {
+        item {
+          Text(
+            text = "📜 الأحاديث النبوية الصحيحة (${searchResults.matchingHadiths.size}):",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldPrimary
+          )
+        }
+        items(searchResults.matchingHadiths) { hadith ->
+          HadithCard(
+            hadith = hadith,
+            onClick = { selectedHadithDetail = hadith }
+          )
+        }
+      }
+
+      // Matching Stories
+      if (searchResults.matchingStories.isNotEmpty()) {
+        item {
+          Text(
+            text = "🕌 قصص الأنبياء والصحابة (${searchResults.matchingStories.size}):",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldPrimary
+          )
+        }
+        items(searchResults.matchingStories) { story ->
+          IslamicStoryCard(
+            story = story,
+            onClick = { selectedStoryDetail = story }
+          )
+        }
+      }
+
+      if (totalResults == 0) {
+        item {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(vertical = 28.dp),
+            contentAlignment = Alignment.Center
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Icon(
+                imageVector = Icons.Default.SearchOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(44.dp)
+              )
+              Spacer(modifier = Modifier.height(8.dp))
+              Text(
+                text = "لم يتم العثور على نتائج تطابق كلمة «$searchQuery»",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+      }
+    } else {
+      // Default Authentic Hadiths & Stories
+      item {
+        Text(
+          text = "الأحاديث النبوية الصحيحة من صحيحي البخاري ومسلم",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = EmeraldPrimary
+        )
+      }
+
+      items(QuranRepository.authenticHadiths) { hadith ->
+        HadithCard(
+          hadith = hadith,
+          onClick = { selectedHadithDetail = hadith }
+        )
+      }
+
+      item {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+          text = "قصص الأنبياء والصحابة الكرام والعبر المستفادة",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = EmeraldPrimary
+        )
+      }
+
+      items(QuranRepository.islamicStories) { story ->
+        IslamicStoryCard(
+          story = story,
+          onClick = { selectedStoryDetail = story }
+        )
+      }
+    }
+
+    item {
+      Spacer(modifier = Modifier.height(80.dp))
+    }
+  }
+
+  // Hadith Dialog
+  selectedHadithDetail?.let { hadith ->
+    AlertDialog(
+      onDismissRequest = { selectedHadithDetail = null },
+      title = {
+        Text(
+          text = hadith.title,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          color = EmeraldPrimary
+        )
+      },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = GoldContainer,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text(
+              text = "عن ${hadith.narrator}",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = IslamicGold,
+              modifier = Modifier.padding(10.dp)
+            )
+          }
+
+          Text(
+            text = hadith.matn,
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Right
+          )
+
+          Divider()
+
+          Text(
+            text = "المصدر: ${hadith.source}",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+          )
+
+          Text(
+            text = "الشرح: ${hadith.explanation}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { selectedHadithDetail = null }) {
+          Text("إغلاق")
+        }
+      }
+    )
+  }
+
+  // Story Dialog
+  selectedStoryDetail?.let { story ->
+    AlertDialog(
+      onDismissRequest = { selectedStoryDetail = null },
+      title = {
+        Column {
+          Text(
+            text = story.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldPrimary
+          )
+          Text(
+            text = story.category,
+            style = MaterialTheme.typography.labelSmall,
+            color = IslamicGold
+          )
+        }
+      },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Text(
+            text = story.fullText,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 26.sp),
+            textAlign = TextAlign.Right
+          )
+
+          Divider()
+
+          Text(
+            text = "الدروس والعبر المستفادة:",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldPrimary
+          )
+
+          story.lessons.forEach { lesson ->
+            Row(verticalAlignment = Alignment.Top) {
+              Text("• ", color = IslamicGold, fontWeight = FontWeight.Bold)
+              Text(text = lesson, style = MaterialTheme.typography.bodySmall)
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { selectedStoryDetail = null }) {
+          Text("إغلاق")
+        }
+      }
+    )
+  }
+}
+
+@Composable
+fun AyahSearchResultCard(
+  surah: Surah,
+  ayah: Ayah,
+  onOpenSurah: () -> Unit,
+  onPlay: () -> Unit,
+  onTafsir: () -> Unit
+) {
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = MaterialTheme.colorScheme.surface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+      .padding(vertical = 2.dp)
+  ) {
+    Column(modifier = Modifier.padding(12.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "سورة ${surah.nameArabic} • الآية ${ayah.ayahNumber}",
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.Bold,
+          color = EmeraldPrimary
+        )
+
+        Row {
+          IconButton(onClick = onPlay, modifier = Modifier.size(32.dp)) {
+            Icon(imageVector = Icons.Default.VolumeUp, contentDescription = "استماع", tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
+          }
+          IconButton(onClick = onTafsir, modifier = Modifier.size(32.dp)) {
+            Icon(imageVector = Icons.Default.MenuBook, contentDescription = "تفسير", tint = IslamicGold, modifier = Modifier.size(18.dp))
+          }
+          IconButton(onClick = onOpenSurah, modifier = Modifier.size(32.dp)) {
+            Icon(imageVector = Icons.Default.ArrowForward, contentDescription = "فتح السورة", modifier = Modifier.size(18.dp))
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      Text(
+        text = "${ayah.textArabic} ﴿${ayah.ayahNumber}﴾",
+        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+        textAlign = TextAlign.Right,
+        fontWeight = FontWeight.Medium
+      )
+    }
+  }
+}
+
+@Composable
+fun HadithCard(
+  hadith: HadithItem,
+  onClick: () -> Unit
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.surface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+      .clickable { onClick() }
+  ) {
+    Column(modifier = Modifier.padding(14.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = hadith.title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = EmeraldPrimary
+        )
+
+        Surface(
+          shape = RoundedCornerShape(6.dp),
+          color = EmeraldContainer
+        ) {
+          Text(
+            text = hadith.category,
+            style = MaterialTheme.typography.labelSmall,
+            color = EmeraldPrimary,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      Text(
+        text = hadith.matn,
+        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = hadith.source,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+          text = "عرض الشرح بالتفصيل ←",
+          style = MaterialTheme.typography.labelSmall,
+          color = IslamicGold,
+          fontWeight = FontWeight.SemiBold
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun IslamicStoryCard(
+  story: IslamicStory,
+  onClick: () -> Unit
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.surface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+      .clickable { onClick() }
+  ) {
+    Column(modifier = Modifier.padding(14.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = story.title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = EmeraldPrimary
+        )
+        Surface(
+          shape = RoundedCornerShape(6.dp),
+          color = GoldContainer
+        ) {
+          Text(
+            text = story.category,
+            style = MaterialTheme.typography.labelSmall,
+            color = IslamicGold,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      Text(
+        text = story.summary,
+        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+      ) {
+        Text(
+          text = "اقرأ القصة والعبر المستفادة ←",
+          style = MaterialTheme.typography.labelSmall,
+          color = EmeraldPrimary,
+          fontWeight = FontWeight.SemiBold
+        )
+      }
+    }
+  }
+}
