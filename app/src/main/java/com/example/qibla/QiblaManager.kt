@@ -11,6 +11,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import com.example.data.QuranRepository
 import com.example.model.CityLocation
+import com.example.model.QiblaFavorite
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,8 @@ data class QiblaState(
 
 class QiblaManager(private val context: Context) : SensorEventListener {
 
+  private val prefs = context.getSharedPreferences("qibla_prefs", Context.MODE_PRIVATE)
+
   private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
   private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -40,6 +43,9 @@ class QiblaManager(private val context: Context) : SensorEventListener {
 
   private val _qiblaState = MutableStateFlow(QiblaState())
   val qiblaState: StateFlow<QiblaState> = _qiblaState.asStateFlow()
+
+  private val _favoriteLocations = MutableStateFlow<List<QiblaFavorite>>(loadFavorites())
+  val favoriteLocations: StateFlow<List<QiblaFavorite>> = _favoriteLocations.asStateFlow()
 
   private var rotationSensor: Sensor? = null
   private var accelerometer: Sensor? = null
@@ -207,5 +213,59 @@ class QiblaManager(private val context: Context) : SensorEventListener {
         sin(dLon / 2) * sin(dLon / 2)
     val c = 2 * atan2(sqrt(a), sqrt(1 - a))
     return (r * c).roundToInt()
+  }
+
+  private fun loadFavorites(): List<QiblaFavorite> {
+    val defaultList = listOf(
+      QiblaFavorite("home", "المنزل", 30.0444, 31.2357, "القاهرة"),
+      QiblaFavorite("work", "العمل", 30.0500, 31.2400, "القاهرة"),
+      QiblaFavorite("makkah", "المسجد الحرام", 21.422487, 39.826206, "مكة المكرمة"),
+      QiblaFavorite("madinah", "المسجد النبوي", 24.4672, 39.6112, "المدينة المنورة")
+    )
+    val saved = prefs.getString("favorites_json", null)
+    if (saved.isNullOrEmpty()) return defaultList
+    try {
+      val parts = saved.split(";;;")
+      val list = mutableListOf<QiblaFavorite>()
+      for (part in parts) {
+        val fields = part.split(":::")
+        if (fields.size >= 5) {
+          list.add(QiblaFavorite(fields[0], fields[1], fields[2].toDouble(), fields[3].toDouble(), fields[4]))
+        }
+      }
+      return if (list.isNotEmpty()) list else defaultList
+    } catch (_: Exception) {
+      return defaultList
+    }
+  }
+
+  private fun saveFavoritesToPrefs(list: List<QiblaFavorite>) {
+    try {
+      val sb = StringBuilder()
+      for ((index, fav) in list.withIndex()) {
+        if (index > 0) sb.append(";;;")
+        sb.append("${fav.id}:::${fav.name}:::${fav.latitude}:::${fav.longitude}:::${fav.cityName}")
+      }
+      prefs.edit().putString("favorites_json", sb.toString()).apply()
+    } catch (_: Exception) {}
+  }
+
+  fun addFavorite(name: String, lat: Double, lon: Double, cityName: String) {
+    val newFav = QiblaFavorite(
+      id = System.currentTimeMillis().toString(),
+      name = name,
+      latitude = lat,
+      longitude = lon,
+      cityName = cityName
+    )
+    val updated = _favoriteLocations.value + newFav
+    _favoriteLocations.value = updated
+    saveFavoritesToPrefs(updated)
+  }
+
+  fun removeFavorite(id: String) {
+    val updated = _favoriteLocations.value.filter { it.id != id }
+    _favoriteLocations.value = updated
+    saveFavoritesToPrefs(updated)
   }
 }

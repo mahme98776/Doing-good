@@ -64,6 +64,7 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
   val selectedTafsirAyah by viewModel.selectedTafsirAyah.collectAsStateWithLifecycle()
   val playerState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
   val qiblaState by viewModel.qiblaState.collectAsStateWithLifecycle()
+  val prayerState by viewModel.prayerState.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val searchCategory by viewModel.searchCategory.collectAsStateWithLifecycle()
   val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
@@ -71,6 +72,9 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
   val lastRead by viewModel.lastRead.collectAsStateWithLifecycle()
   val tasbihCount by viewModel.tasbihCount.collectAsStateWithLifecycle()
   val selectedTasbihPhrase by viewModel.selectedTasbihPhrase.collectAsStateWithLifecycle()
+  val isTajweedColorEnabled by viewModel.isTajweedColorEnabled.collectAsStateWithLifecycle()
+  val khatmaTargetDays by viewModel.khatmaTargetDays.collectAsStateWithLifecycle()
+  val khatmaStartMillis by viewModel.khatmaStartMillis.collectAsStateWithLifecycle()
 
   val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
   val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
@@ -85,6 +89,8 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
       playerState = playerState,
       fontSize = readerFontSize,
       readingTheme = readingTheme,
+      isTajweedColorEnabled = isTajweedColorEnabled,
+      onToggleTajweedColor = { viewModel.setTajweedColorEnabled(it) },
       isBookmarked = { s, a -> viewModel.isAyahBookmarked(s, a) },
       onToggleBookmark = { ayah -> viewModel.toggleBookmark(ayah, surah) },
       onPlayAyah = { ayah ->
@@ -118,6 +124,7 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
         title = when (currentTab) {
           AppTab.QURAN -> "القرآن الكريم"
           AppTab.AUDIO -> "التلاوات الصوتية"
+          AppTab.PRAYER_TIMES -> "مواقيت الصلاة"
           AppTab.QIBLA -> "اتجاه القبلة المشرفة"
           AppTab.AI -> "المساعد الصوتي الذكي"
           AppTab.SEARCH -> "البحث في القرآن والسنّة"
@@ -170,6 +177,18 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
             indicatorColor = MaterialTheme.colorScheme.primaryContainer
           ),
           modifier = Modifier.testTag("nav_tab_audio")
+        )
+        NavigationBarItem(
+          selected = currentTab == AppTab.PRAYER_TIMES,
+          onClick = { viewModel.switchTab(AppTab.PRAYER_TIMES) },
+          icon = { Icon(Icons.Default.AccessTime, contentDescription = "أوقات الصلاة") },
+          label = { Text("الصلاة", fontWeight = if (currentTab == AppTab.PRAYER_TIMES) FontWeight.Bold else FontWeight.Normal) },
+          colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = EmeraldPrimary,
+            selectedTextColor = EmeraldPrimary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+          ),
+          modifier = Modifier.testTag("nav_tab_prayer")
         )
         NavigationBarItem(
           selected = currentTab == AppTab.QIBLA,
@@ -226,7 +245,13 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
               val surah = QuranRepository.surahsList.find { it.number == bookmark.surahNumber }
                 ?: QuranRepository.surahsList[0]
               viewModel.openSurah(surah)
-            }
+            },
+            playerState = playerState,
+            onTogglePlayPause = { viewModel.audioManager.togglePlayPause() },
+            onNext = { viewModel.audioManager.nextAyah() },
+            onPrevious = { viewModel.audioManager.previousAyah() },
+            onStop = { viewModel.audioManager.stop() },
+            onOpenAudioPlayer = { viewModel.switchTab(AppTab.AUDIO) }
           )
         }
         AppTab.AUDIO -> {
@@ -234,6 +259,12 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
             playerState = playerState,
             audioManager = viewModel.audioManager,
             onOpenSurahReader = { viewModel.openSurah(it) }
+          )
+        }
+        AppTab.PRAYER_TIMES -> {
+          PrayerTimesScreen(
+            prayerState = prayerState,
+            prayerTimesManager = viewModel.prayerTimesManager
           )
         }
         AppTab.QIBLA -> {
@@ -268,6 +299,11 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
             tasbihCount = tasbihCount,
             selectedTasbihPhrase = selectedTasbihPhrase,
             tasbihPhrases = viewModel.tasbihPhrases,
+            khatmaTargetDays = khatmaTargetDays,
+            khatmaStartMillis = khatmaStartMillis,
+            lastReadBookmark = lastRead,
+            onSetKhatmaTargetDays = { viewModel.setKhatmaTargetDays(it) },
+            onResetKhatma = { viewModel.resetKhatma() },
             onIncrementTasbih = { viewModel.incrementTasbih() },
             onResetTasbih = { viewModel.resetTasbih() },
             onSelectTasbihPhrase = { viewModel.selectTasbihPhrase(it) },

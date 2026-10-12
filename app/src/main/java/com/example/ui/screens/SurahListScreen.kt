@@ -22,19 +22,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.AudioPlayerState
 import com.example.data.QuranRepository
 import com.example.model.Bookmark
 import com.example.model.Surah
+import com.example.ui.components.MiniAudioPlayerBar
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.IslamicGold
+import com.example.utils.HijriCalendarHelper
 
 @Composable
 fun SurahListScreen(
   onSelectSurah: (Surah) -> Unit,
   lastRead: Bookmark?,
   onResumeLastRead: (Bookmark) -> Unit,
+  playerState: AudioPlayerState,
+  onTogglePlayPause: () -> Unit,
+  onNext: () -> Unit,
+  onPrevious: () -> Unit,
+  onStop: () -> Unit,
+  onOpenAudioPlayer: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   var filterType by remember { mutableStateOf("ALL") }
@@ -56,90 +65,105 @@ fun SurahListScreen(
     }
   }
 
-  LazyColumn(
-    modifier = modifier
-      .fillMaxSize()
-      .padding(horizontal = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp)
-  ) {
-    // Top Hero Card (Last Read & Welcome)
-    item {
-      Spacer(modifier = Modifier.height(8.dp))
-      HeroQuranHeader(
-        lastRead = lastRead,
-        onResumeLastRead = onResumeLastRead
-      )
-      Spacer(modifier = Modifier.height(14.dp))
-    }
+  Box(modifier = modifier.fillMaxSize()) {
+    LazyColumn(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      // Top Hero Card (Last Read & Welcome)
+      item {
+        Spacer(modifier = Modifier.height(8.dp))
+        HeroQuranHeader(
+          lastRead = lastRead,
+          onResumeLastRead = onResumeLastRead
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+      }
 
-    // Search bar for quick Surah lookup
-    item {
-      OutlinedTextField(
-        value = searchQuery,
-        onValueChange = { searchQuery = it },
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("surah_search_input"),
-        placeholder = { Text("ابحث عن سورة بالاسم أو الرقم...") },
-        leadingIcon = {
-          Icon(imageVector = Icons.Default.Search, contentDescription = "بحث")
-        },
-        trailingIcon = {
-          if (searchQuery.isNotEmpty()) {
-            IconButton(onClick = { searchQuery = "" }) {
-              Icon(imageVector = Icons.Default.Clear, contentDescription = "مسح")
+      // Search bar for quick Surah lookup
+      item {
+        OutlinedTextField(
+          value = searchQuery,
+          onValueChange = { searchQuery = it },
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("surah_search_input"),
+          placeholder = { Text("ابحث عن سورة بالاسم أو الرقم...") },
+          leadingIcon = {
+            Icon(imageVector = Icons.Default.Search, contentDescription = "بحث")
+          },
+          trailingIcon = {
+            if (searchQuery.isNotEmpty()) {
+              IconButton(onClick = { searchQuery = "" }) {
+                Icon(imageVector = Icons.Default.Clear, contentDescription = "مسح")
+              }
             }
-          }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-          focusedBorderColor = EmeraldPrimary,
-          unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(14.dp),
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = EmeraldPrimary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+          )
         )
-      )
-      Spacer(modifier = Modifier.height(10.dp))
-    }
+        Spacer(modifier = Modifier.height(10.dp))
+      }
 
-    // Filter Chips (الكل، مكية، مدنية)
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        FilterChip(
-          selected = filterType == "ALL",
-          onClick = { filterType = "ALL" },
-          label = { Text("جميع السور (114)") },
-          modifier = Modifier.testTag("filter_all_surahs")
-        )
-        FilterChip(
-          selected = filterType == "MAKKI",
-          onClick = { filterType = "MAKKI" },
-          label = { Text("مكية (86)") },
-          modifier = Modifier.testTag("filter_makki_surahs")
-        )
-        FilterChip(
-          selected = filterType == "MADANI",
-          onClick = { filterType = "MADANI" },
-          label = { Text("مدنية (28)") },
-          modifier = Modifier.testTag("filter_madani_surahs")
+      // Filter Chips (الكل، مكية، مدنية)
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          FilterChip(
+            selected = filterType == "ALL",
+            onClick = { filterType = "ALL" },
+            label = { Text("جميع السور (114)") },
+            modifier = Modifier.testTag("filter_all_surahs")
+          )
+          FilterChip(
+            selected = filterType == "MAKKI",
+            onClick = { filterType = "MAKKI" },
+            label = { Text("مكية (86)") },
+            modifier = Modifier.testTag("filter_makki_surahs")
+          )
+          FilterChip(
+            selected = filterType == "MADANI",
+            onClick = { filterType = "MADANI" },
+            label = { Text("مدنية (28)") },
+            modifier = Modifier.testTag("filter_madani_surahs")
+          )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+      }
+
+      // List of Surahs
+      items(filteredSurahs, key = { it.number }) { surah ->
+        SurahItemCard(
+          surah = surah,
+          onClick = { onSelectSurah(surah) }
         )
       }
-      Spacer(modifier = Modifier.height(4.dp))
+
+      item {
+        Spacer(modifier = Modifier.height(100.dp)) // space for mini player
+      }
     }
 
-    // List of Surahs
-    items(filteredSurahs, key = { it.number }) { surah ->
-      SurahItemCard(
-        surah = surah,
-        onClick = { onSelectSurah(surah) }
-      )
-    }
-
-    item {
-      Spacer(modifier = Modifier.height(80.dp)) // space for bottom nav & mini-player
-    }
+    // Persistent Mini Player at the bottom of the Quran screen
+    MiniAudioPlayerBar(
+      playerState = playerState,
+      onTogglePlayPause = onTogglePlayPause,
+      onNext = onNext,
+      onPrevious = onPrevious,
+      onStop = onStop,
+      onBarClick = onOpenAudioPlayer,
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .padding(bottom = 8.dp, start = 8.dp, end = 8.dp)
+    )
   }
 }
 
@@ -165,6 +189,32 @@ fun HeroQuranHeader(
         .padding(18.dp)
     ) {
       Column {
+        // Prominent Hijri Date Display
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = IslamicGold.copy(alpha = 0.25f),
+          modifier = Modifier.padding(bottom = 8.dp)
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.CalendarMonth,
+              contentDescription = "التاريخ الهجري",
+              tint = IslamicGold,
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = HijriCalendarHelper.getCurrentHijriDateString(),
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = Color.White
+            )
+          }
+        }
+
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,

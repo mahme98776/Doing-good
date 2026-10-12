@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -30,6 +31,7 @@ import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.IslamicGold
 import com.example.viewmodel.SearchCategory
 import com.example.viewmodel.SearchResultState
+import kotlin.math.ceil
 
 @Composable
 fun SearchAndStoriesScreen(
@@ -45,6 +47,11 @@ fun SearchAndStoriesScreen(
   tasbihCount: Int,
   selectedTasbihPhrase: String,
   tasbihPhrases: List<String>,
+  khatmaTargetDays: Int,
+  khatmaStartMillis: Long,
+  lastReadBookmark: Bookmark?,
+  onSetKhatmaTargetDays: (Int) -> Unit,
+  onResetKhatma: () -> Unit,
   onIncrementTasbih: () -> Unit,
   onResetTasbih: () -> Unit,
   onSelectTasbihPhrase: (String) -> Unit,
@@ -53,7 +60,8 @@ fun SearchAndStoriesScreen(
 ) {
   var activeMainSection by remember { mutableIntStateOf(0) }
   val sections = listOf(
-    "البحث في القرآن والسنّة",
+    "البحث الشامل",
+    "ختمة القرآن 📖",
     "المحفوظات (${bookmarks.size})",
     "الأذكار والسبحة"
   )
@@ -100,8 +108,15 @@ fun SearchAndStoriesScreen(
         onPlayAyah = onPlayAyah,
         onShowTafsir = onShowTafsir
       )
-      1 -> BookmarksSection(bookmarks = bookmarks, onSelect = onSelectBookmark)
-      2 -> Column(modifier = Modifier.fillMaxSize()) {
+      1 -> KhatmaSection(
+        targetDays = khatmaTargetDays,
+        startMillis = khatmaStartMillis,
+        lastReadBookmark = lastReadBookmark,
+        onSetTargetDays = onSetKhatmaTargetDays,
+        onResetKhatma = onResetKhatma
+      )
+      2 -> BookmarksSection(bookmarks = bookmarks, onSelect = onSelectBookmark)
+      3 -> Column(modifier = Modifier.fillMaxSize()) {
         TasbihSection(
           count = tasbihCount,
           selectedPhrase = selectedTasbihPhrase,
@@ -111,6 +126,168 @@ fun SearchAndStoriesScreen(
           onSelectPhrase = onSelectTasbihPhrase
         )
       }
+    }
+  }
+}
+
+@Composable
+fun KhatmaSection(
+  targetDays: Int,
+  startMillis: Long,
+  lastReadBookmark: Bookmark?,
+  onSetTargetDays: (Int) -> Unit,
+  onResetKhatma: () -> Unit
+) {
+  val daysElapsed = maxOf(1L, (System.currentTimeMillis() - startMillis) / (1000 * 60 * 60 * 24)).toInt()
+  val daysRemaining = maxOf(0, targetDays - daysElapsed)
+  
+  val estimatedPage = lastReadBookmark?.let { mark ->
+    val s = QuranRepository.surahsList.find { it.number == mark.surahNumber }
+    val basePage = s?.startPage ?: 1
+    (basePage + (mark.ayahNumber / 15)).coerceIn(1, 604)
+  } ?: 1
+
+  val progressPercent = (estimatedPage.toFloat() / 604f).coerceIn(0f, 1f)
+  val pagesRemaining = maxOf(0, 604 - estimatedPage)
+  val dailyTarget = if (daysRemaining > 0) ceil(pagesRemaining.toFloat() / daysRemaining.toFloat()).toInt() else pagesRemaining
+
+  LazyColumn(
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+    modifier = Modifier.fillMaxSize()
+  ) {
+    item {
+      Spacer(modifier = Modifier.height(4.dp))
+      Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = EmeraldContainer.copy(alpha = 0.5f),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = "📖 متابعة ختمة القرآن الكريم",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldPrimary
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = "حدد مدة الختمة وتابع وردك اليومي للوصول لختم القرآن الكريم في الموعد المستهدف.",
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+
+          Spacer(modifier = Modifier.height(16.dp))
+
+          LinearProgressIndicator(
+            progress = { progressPercent },
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(12.dp)
+              .clip(RoundedCornerShape(6.dp)),
+            color = IslamicGold,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant
+          )
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Text(text = "الصفحة الحالية: $estimatedPage / 604", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            Text(text = "${(progressPercent * 100).toInt()}% مكتمل", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+          }
+        }
+      }
+    }
+
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+          modifier = Modifier.weight(1f)
+        ) {
+          Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = "الورد اليومي المطلوب", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = "$dailyTarget صفحة",
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = EmeraldPrimary
+            )
+            Text(text = "يومياً لإتمام الختمة", style = MaterialTheme.typography.labelSmall, color = IslamicGold)
+          }
+        }
+
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+          modifier = Modifier.weight(1f)
+        ) {
+          Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = "الأيام المتبقية", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = "$daysRemaining يوم",
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = IslamicGold
+            )
+            Text(text = "من إجمالي $targetDays يوماً", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+        }
+      }
+    }
+
+    item {
+      Text(
+        text = "اختر مدة الختمة المستهدفة:",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        val options = listOf(15, 30, 60, 120)
+        options.forEach { days ->
+          FilterChip(
+            selected = targetDays == days,
+            onClick = { onSetTargetDays(days) },
+            label = { Text(if (days == 30) "٣٠ يوماً (رمضان)" else "$days يوماً") },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = EmeraldContainer,
+              selectedLabelColor = EmeraldPrimary
+            ),
+            modifier = Modifier.weight(1f)
+          )
+        }
+      }
+    }
+
+    item {
+      Spacer(modifier = Modifier.height(10.dp))
+      OutlinedButton(
+        onClick = { onResetKhatma() },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldPrimary)
+      ) {
+        Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("بدء ختمة جديدة من البداية")
+      }
+    }
+
+    item {
+      Spacer(modifier = Modifier.height(80.dp))
     }
   }
 }
@@ -657,6 +834,213 @@ fun IslamicStoryCard(
           color = EmeraldPrimary,
           fontWeight = FontWeight.SemiBold
         )
+      }
+    }
+  }
+}
+
+@Composable
+fun BookmarksSection(
+  bookmarks: List<Bookmark>,
+  onSelect: (Bookmark) -> Unit
+) {
+  if (bookmarks.isEmpty()) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(32.dp),
+      contentAlignment = Alignment.Center
+    ) {
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(
+          imageVector = Icons.Default.BookmarkBorder,
+          contentDescription = null,
+          tint = IslamicGold,
+          modifier = Modifier.size(56.dp)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+          text = "لا توجد علامات مرجعية محفوظة بعد",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = "أثناء قراءة السورة، اضغط على رمز العلامة المرجعية بجانب أي آية للرجوع إليها لاحقاً بسهولة.",
+          style = MaterialTheme.typography.bodySmall,
+          textAlign = TextAlign.Center,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+    }
+  } else {
+    LazyColumn(
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.fillMaxSize()
+    ) {
+      items(bookmarks) { mark ->
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surface,
+          modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+            .clickable { onSelect(mark) }
+            .testTag("bookmark_item_${mark.surahNumber}_${mark.ayahNumber}")
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Box(
+                modifier = Modifier
+                  .size(40.dp)
+                  .clip(CircleShape)
+                  .background(EmeraldContainer),
+                contentAlignment = Alignment.Center
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Bookmark,
+                  contentDescription = null,
+                  tint = EmeraldPrimary,
+                  modifier = Modifier.size(20.dp)
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column {
+                Text(
+                  text = "سورة ${mark.surahName}",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.Bold
+                )
+                Text(
+                  text = "الآية رقم ${mark.ayahNumber}",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = IslamicGold
+                )
+              }
+            }
+
+            Icon(
+              imageVector = Icons.Default.ArrowForward,
+              contentDescription = "الانتقال للآية",
+              tint = EmeraldPrimary
+            )
+          }
+        }
+      }
+
+      item {
+        Spacer(modifier = Modifier.height(80.dp))
+      }
+    }
+  }
+}
+
+@Composable
+fun TasbihSection(
+  count: Int,
+  selectedPhrase: String,
+  phrases: List<String>,
+  onIncrement: () -> Unit,
+  onReset: () -> Unit,
+  onSelectPhrase: (String) -> Unit
+) {
+  LazyColumn(
+    modifier = Modifier.fillMaxSize(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center
+  ) {
+    item {
+      Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = EmeraldContainer.copy(alpha = 0.4f),
+        modifier = Modifier.fillMaxWidth().padding(16.dp)
+      ) {
+        Column(
+          modifier = Modifier.padding(24.dp),
+          horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+          Text(
+            text = "📿 المسبحة الإلكترونية المباركة",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldPrimary
+          )
+          Spacer(modifier = Modifier.height(16.dp))
+          Text(
+            text = selectedPhrase,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Spacer(modifier = Modifier.height(24.dp))
+
+          Box(
+            modifier = Modifier
+              .size(170.dp)
+              .clip(CircleShape)
+              .background(EmeraldPrimary)
+              .clickable { onIncrement() }
+              .testTag("tasbih_click_button"),
+            contentAlignment = Alignment.Center
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                text = "$count",
+                style = MaterialTheme.typography.displayMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+              )
+              Text(
+                text = "اضغط للالتسبيح",
+                style = MaterialTheme.typography.labelSmall,
+                color = IslamicGold
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(24.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+          ) {
+            OutlinedButton(
+              onClick = onReset,
+              shape = RoundedCornerShape(10.dp)
+            ) {
+              Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("تصفير")
+            }
+          }
+
+          Spacer(modifier = Modifier.height(16.dp))
+
+          Text(text = "اختر الذكر:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+          Spacer(modifier = Modifier.height(8.dp))
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            items(phrases) { phrase ->
+              FilterChip(
+                selected = phrase == selectedPhrase,
+                onClick = { onSelectPhrase(phrase) },
+                label = { Text(phrase) },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = IslamicGold,
+                  selectedLabelColor = Color.White
+                )
+              )
+            }
+          }
+        }
       }
     }
   }

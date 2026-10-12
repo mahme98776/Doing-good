@@ -37,8 +37,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.QuranRepository
 import com.example.model.CityLocation
+import com.example.model.QiblaFavorite
 import com.example.qibla.QiblaManager
 import com.example.qibla.QiblaState
 import com.example.ui.theme.*
@@ -53,6 +55,9 @@ fun QiblaScreen(
 ) {
   val context = LocalContext.current
   var showCityDialog by remember { mutableStateOf(false) }
+  val favorites by qiblaManager.favoriteLocations.collectAsStateWithLifecycle()
+  var showAddFavoriteDialog by remember { mutableStateOf(false) }
+  var newFavoriteName by remember { mutableStateOf("") }
 
   // Location permission launcher
   val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -171,7 +176,68 @@ fun QiblaScreen(
       }
     }
 
-    Spacer(modifier = Modifier.height(24.dp))
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Favorite Qibla Locations Section
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = "المواقع المفضلة:",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface
+      )
+      TextButton(
+        onClick = { showAddFavoriteDialog = true },
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+      ) {
+        Icon(imageVector = Icons.Default.Add, contentDescription = "إضافة مفضلة", modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text("حفظ الموقع الحالي", style = MaterialTheme.typography.labelSmall)
+      }
+    }
+
+    androidx.compose.foundation.lazy.LazyRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      items(favorites) { fav ->
+        val isSelected = (abs(fav.latitude - qiblaState.latitude) < 0.001 && abs(fav.longitude - qiblaState.longitude) < 0.001)
+        FilterChip(
+          selected = isSelected,
+          onClick = {
+            qiblaManager.updateLocation(fav.latitude, fav.longitude, fav.cityName)
+          },
+          label = { Text(fav.name) },
+          leadingIcon = {
+            Icon(
+              imageVector = if (fav.name.contains("منزل")) Icons.Default.Home else if (fav.name.contains("عمل")) Icons.Default.Work else Icons.Default.Place,
+              contentDescription = fav.name,
+              modifier = Modifier.size(16.dp)
+            )
+          },
+          trailingIcon = {
+            if (!listOf("home", "work", "makkah", "madinah").contains(fav.id)) {
+              IconButton(
+                onClick = { qiblaManager.removeFavorite(fav.id) },
+                modifier = Modifier.size(18.dp)
+              ) {
+                Icon(Icons.Default.Close, contentDescription = "حذف", modifier = Modifier.size(12.dp))
+              }
+            }
+          },
+          colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = EmeraldContainer,
+            selectedLabelColor = EmeraldPrimary
+          )
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
 
     // Interactive Animated Compass Dial
     Box(
@@ -326,6 +392,50 @@ fun QiblaScreen(
       confirmButton = {
         TextButton(onClick = { showCityDialog = false }) {
           Text("إغلاق")
+        }
+      }
+    )
+  }
+
+  // Add Favorite Dialog
+  if (showAddFavoriteDialog) {
+    AlertDialog(
+      onDismissRequest = { showAddFavoriteDialog = false },
+      title = { Text("حفظ الموقع الحالي في المفضلة", fontWeight = FontWeight.Bold) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text("اختر اسماً لهذا الموقع (مثل: المنزل، العمل، بيت العائلة، إلخ):")
+          OutlinedTextField(
+            value = newFavoriteName,
+            onValueChange = { newFavoriteName = it },
+            placeholder = { Text("اسم الموقع (مثال: المنزل)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+          )
+          Text(
+            text = "الموقع الحالي: ${qiblaState.currentCityName}\nخط العرض: ${qiblaState.latitude}\nخط الطول: ${qiblaState.longitude}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (newFavoriteName.isNotBlank()) {
+              qiblaManager.addFavorite(newFavoriteName.trim(), qiblaState.latitude, qiblaState.longitude, qiblaState.currentCityName)
+              newFavoriteName = ""
+              showAddFavoriteDialog = false
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+        ) {
+          Text("حفظ")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showAddFavoriteDialog = false }) {
+          Text("إلغاء")
         }
       }
     )

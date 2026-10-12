@@ -30,6 +30,7 @@ import com.example.ai.VoiceCommandAction
 enum class AppTab(val titleArabic: String) {
   QURAN("المصحف"),
   AUDIO("الاستماع"),
+  PRAYER_TIMES("أوقات الصلاة"),
   QIBLA("القبلة"),
   AI("المساعد الذكي"),
   SEARCH("البحث والسنّة")
@@ -56,6 +57,8 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   val audioManager = AudioPlayerManager(application)
   val qiblaManager = QiblaManager(application)
+  val prayerTimesManager = com.example.prayer.PrayerTimesManager(application)
+  val prayerState = prayerTimesManager.prayerState
 
   private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     val vibratorManager = application.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -83,6 +86,33 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     ReadingBackgroundTheme.entries.getOrElse(prefs.getInt("reading_theme", 0)) { ReadingBackgroundTheme.WARM_PARCHMENT }
   )
   val readingTheme: StateFlow<ReadingBackgroundTheme> = _readingTheme.asStateFlow()
+
+  // Tajweed Settings
+  private val _isTajweedColorEnabled = MutableStateFlow(prefs.getBoolean("tajweed_color_enabled", false))
+  val isTajweedColorEnabled: StateFlow<Boolean> = _isTajweedColorEnabled.asStateFlow()
+
+  fun setTajweedColorEnabled(enabled: Boolean) {
+    _isTajweedColorEnabled.value = enabled
+    prefs.edit().putBoolean("tajweed_color_enabled", enabled).apply()
+  }
+
+  // Khatma Tracker State
+  private val _khatmaTargetDays = MutableStateFlow(prefs.getInt("khatma_target_days", 30))
+  val khatmaTargetDays: StateFlow<Int> = _khatmaTargetDays.asStateFlow()
+
+  private val _khatmaStartMillis = MutableStateFlow(prefs.getLong("khatma_start_millis", System.currentTimeMillis()))
+  val khatmaStartMillis: StateFlow<Long> = _khatmaStartMillis.asStateFlow()
+
+  fun setKhatmaTargetDays(days: Int) {
+    _khatmaTargetDays.value = days
+    prefs.edit().putInt("khatma_target_days", days).apply()
+  }
+
+  fun resetKhatma() {
+    val now = System.currentTimeMillis()
+    _khatmaStartMillis.value = now
+    prefs.edit().putLong("khatma_start_millis", now).apply()
+  }
 
   // Tafsir Dialog State
   private val _selectedTafsirAyah = MutableStateFlow<Ayah?>(null)

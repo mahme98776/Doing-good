@@ -47,6 +47,8 @@ fun SurahReaderScreen(
   playerState: AudioPlayerState,
   fontSize: Float,
   readingTheme: ReadingBackgroundTheme,
+  isTajweedColorEnabled: Boolean = false,
+  onToggleTajweedColor: (Boolean) -> Unit = {},
   isBookmarked: (Int, Int) -> Boolean,
   onToggleBookmark: (Ayah) -> Unit,
   onPlayAyah: (Ayah) -> Unit,
@@ -262,6 +264,7 @@ fun SurahReaderScreen(
             isBookmarked = isMarked,
             surfaceColor = surfaceColor,
             textColor = textColor,
+            isTajweedColorEnabled = isTajweedColorEnabled,
             onPlayAudio = { onPlayAyah(ayah) },
             onShowTafsir = { onShowTafsir(ayah) },
             onToggleBookmark = { onToggleBookmark(ayah) },
@@ -351,6 +354,55 @@ fun SurahReaderScreen(
               Spacer(modifier = Modifier.width(8.dp))
               Text(text = theme.titleArabic)
             }
+          }
+
+          Divider()
+
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .clickable {
+                val newTheme = if (readingTheme == ReadingBackgroundTheme.DARK_NIGHT) ReadingBackgroundTheme.WARM_PARCHMENT else ReadingBackgroundTheme.DARK_NIGHT
+                onChangeReadingTheme(newTheme)
+              }
+              .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("الوضع الليلي / وضع القراءة المريح", fontWeight = FontWeight.Bold)
+              Text("يقلل إجهاد العين ويغير الخلفية لألوان داكنة مريحة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+              checked = readingTheme == ReadingBackgroundTheme.DARK_NIGHT,
+              onCheckedChange = { checked ->
+                onChangeReadingTheme(if (checked) ReadingBackgroundTheme.DARK_NIGHT else ReadingBackgroundTheme.WARM_PARCHMENT)
+              },
+              colors = SwitchDefaults.colors(checkedThumbColor = IslamicGold, checkedTrackColor = EmeraldPrimary)
+            )
+          }
+
+          Divider()
+
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .clickable { onToggleTajweedColor(!isTajweedColorEnabled) }
+              .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("تلوين أحكام التجويد (الغننة، القلقلة، المدود)", fontWeight = FontWeight.Bold)
+              Text("يساعد على معرفة أحكام التجويد الصحيحة أثناء القراءة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+              checked = isTajweedColorEnabled,
+              onCheckedChange = { onToggleTajweedColor(it) },
+              colors = SwitchDefaults.colors(checkedThumbColor = IslamicGold, checkedTrackColor = EmeraldPrimary)
+            )
           }
         }
       },
@@ -486,6 +538,7 @@ fun AyahReaderCard(
   isBookmarked: Boolean,
   surfaceColor: Color,
   textColor: Color,
+  isTajweedColorEnabled: Boolean = false,
   onPlayAudio: () -> Unit,
   onShowTafsir: () -> Unit,
   onToggleBookmark: () -> Unit,
@@ -597,18 +650,59 @@ fun AyahReaderCard(
 
       Spacer(modifier = Modifier.height(12.dp))
 
+      val annotatedText = if (isTajweedColorEnabled) {
+        buildTajweedAnnotatedString("${ayah.textArabic} ﴿${ayah.ayahNumber}﴾", textColor)
+      } else {
+        AnnotatedString("${ayah.textArabic} ﴿${ayah.ayahNumber}﴾")
+      }
+
       // Arabic Ayah text with clean typography and spacing
       Text(
-        text = "${ayah.textArabic} ﴿${ayah.ayahNumber}﴾",
+        text = annotatedText,
         style = MaterialTheme.typography.bodyLarge.copy(
           fontSize = fontSize.sp,
           lineHeight = (fontSize * 1.85f).sp
         ),
-        color = textColor,
         textAlign = TextAlign.Right,
         fontWeight = FontWeight.Medium,
         modifier = Modifier.fillMaxWidth()
       )
     }
   }
+}
+
+fun buildTajweedAnnotatedString(text: String, defaultColor: Color): AnnotatedString {
+  val builder = AnnotatedString.Builder()
+  val words = text.split(" ")
+  for ((index, word) in words.withIndex()) {
+    if (index > 0) builder.append(" ")
+    when {
+      word.contains("اللَّه") || word.contains("اللَّهِ") || word.contains("اللَّهُ") || word.contains("اللـه") -> {
+        builder.pushStyle(androidx.compose.ui.text.SpanStyle(color = IslamicGold, fontWeight = FontWeight.Bold))
+        builder.append(word)
+        builder.pop()
+      }
+      word.contains("نّ") || word.contains("مّ") || word.contains("مّـ") -> {
+        builder.pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold))
+        builder.append(word)
+        builder.pop()
+      }
+      word.contains("قْ") || word.contains("طْ") || word.contains("بْ") || word.contains("جْ") || word.contains("دْ") -> {
+        builder.pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFFC62828), fontWeight = FontWeight.Bold))
+        builder.append(word)
+        builder.pop()
+      }
+      word.contains("الْم") || word.contains("الر") || word.contains("الـ") -> {
+        builder.pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFF1565C0)))
+        builder.append(word)
+        builder.pop()
+      }
+      else -> {
+        builder.pushStyle(androidx.compose.ui.text.SpanStyle(color = defaultColor))
+        builder.append(word)
+        builder.pop()
+      }
+    }
+  }
+  return builder.toAnnotatedString()
 }

@@ -71,3 +71,11 @@ enum class ReadingBackgroundTheme(val titleArabic: String) {
   PURE_WHITE("أبيض ناصع"),
   DARK_NIGHT("ليلي إسلامي")
 }
+
+data class QiblaFavorite(
+  val id: String,
+  val name: String,
+  val latitude: Double,
+  val longitude: Double,
+  val cityName: String
+)
