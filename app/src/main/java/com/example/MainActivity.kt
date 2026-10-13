@@ -26,6 +26,7 @@ import com.example.model.ReadingBackgroundTheme
 import com.example.model.Surah
 import com.example.ui.components.MiniAudioPlayerBar
 import com.example.ui.components.QuranTopBar
+import com.example.ui.dialogs.MorningEveningAzkarDialog
 import com.example.ui.dialogs.TafsirBottomSheet
 import com.example.ui.dialogs.VoiceAssistantDialog
 import com.example.ui.screens.*
@@ -42,6 +43,13 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+
+    val azkarCat = intent.getStringExtra("OPEN_AZKAR_CATEGORY")
+    if (azkarCat != null) {
+      viewModel.openMorningEveningAzkar(
+        if (azkarCat == "MORNING") com.example.azkar.AzkarCategory.MORNING else com.example.azkar.AzkarCategory.EVENING
+      )
+    }
 
     setContent {
       val readingTheme by viewModel.readingTheme.collectAsStateWithLifecycle()
@@ -75,11 +83,14 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
   val isTajweedColorEnabled by viewModel.isTajweedColorEnabled.collectAsStateWithLifecycle()
   val khatmaTargetDays by viewModel.khatmaTargetDays.collectAsStateWithLifecycle()
   val khatmaStartMillis by viewModel.khatmaStartMillis.collectAsStateWithLifecycle()
+  val surahProgress by viewModel.surahProgress.collectAsStateWithLifecycle()
 
   val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
   val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
   val showVoiceDialog by viewModel.showVoiceDialog.collectAsStateWithLifecycle()
   val voiceFeedback by viewModel.voiceFeedback.collectAsStateWithLifecycle()
+  val showMorningEveningDialog by viewModel.showMorningEveningDialog.collectAsStateWithLifecycle()
+  val activeAzkarCategory by viewModel.activeAzkarCategory.collectAsStateWithLifecycle()
 
   // Full Screen Reader Screen if activeSurah is selected
   activeSurah?.let { surah ->
@@ -100,7 +111,9 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
       onChangeFontSize = { viewModel.setFontSize(it) },
       onChangeReadingTheme = { viewModel.setReadingTheme(it) },
       onSelectReciter = { viewModel.audioManager.setReciter(it) },
-      onBack = { viewModel.closeSurahReader() }
+      onBack = { viewModel.closeSurahReader() },
+      initialAyahNumber = viewModel.getSurahLastReadAyah(surah.number),
+      onRecordProgress = { sNum, aNum, text -> viewModel.recordSurahProgress(sNum, aNum, text) }
     )
 
     // Tafsir Modal Sheet if an Ayah is selected
@@ -117,13 +130,14 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
     return
   }
 
-  // Main 5-tab scaffold
+  // Main navigation scaffold
   Scaffold(
     topBar = {
       QuranTopBar(
         title = when (currentTab) {
           AppTab.QURAN -> "القرآن الكريم"
           AppTab.AUDIO -> "التلاوات الصوتية"
+          AppTab.AZKAR -> "الأذكار وحصن المسلم"
           AppTab.PRAYER_TIMES -> "مواقيت الصلاة"
           AppTab.QIBLA -> "اتجاه القبلة المشرفة"
           AppTab.AI -> "المساعد الصوتي الذكي"
@@ -132,10 +146,21 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
         subtitle = when (currentTab) {
           AppTab.QIBLA -> "${qiblaState.currentCityName} • ${qiblaState.distanceToKaabaKm} كم إلى مكة"
           AppTab.AUDIO -> playerState.selectedReciter.nameArabic
+          AppTab.AZKAR -> "أذكار الصباح والمساء والسبحة"
           AppTab.AI -> "مساعدك الصوتي • تحدث بالأمر الصوتي"
           else -> null
         },
         actions = {
+          IconButton(
+            onClick = { viewModel.openMorningEveningAzkar() },
+            modifier = Modifier.testTag("top_bar_azkar_button")
+          ) {
+            Icon(
+              imageVector = Icons.Default.WbSunny,
+              contentDescription = "أذكار الصباح والمساء",
+              tint = IslamicGold
+            )
+          }
           IconButton(
             onClick = { viewModel.openVoiceDialog() },
             modifier = Modifier.testTag("top_bar_voice_assistant_button")
@@ -177,6 +202,18 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
             indicatorColor = MaterialTheme.colorScheme.primaryContainer
           ),
           modifier = Modifier.testTag("nav_tab_audio")
+        )
+        NavigationBarItem(
+          selected = currentTab == AppTab.AZKAR,
+          onClick = { viewModel.switchTab(AppTab.AZKAR) },
+          icon = { Icon(Icons.Default.VolunteerActivism, contentDescription = "الأذكار") },
+          label = { Text("الأذكار", fontWeight = if (currentTab == AppTab.AZKAR) FontWeight.Bold else FontWeight.Normal) },
+          colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = EmeraldPrimary,
+            selectedTextColor = EmeraldPrimary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+          ),
+          modifier = Modifier.testTag("nav_tab_azkar")
         )
         NavigationBarItem(
           selected = currentTab == AppTab.PRAYER_TIMES,
@@ -246,6 +283,7 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
                 ?: QuranRepository.surahsList[0]
               viewModel.openSurah(surah)
             },
+            surahProgress = surahProgress,
             playerState = playerState,
             onTogglePlayPause = { viewModel.audioManager.togglePlayPause() },
             onNext = { viewModel.audioManager.nextAyah() },
@@ -260,6 +298,9 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
             audioManager = viewModel.audioManager,
             onOpenSurahReader = { viewModel.openSurah(it) }
           )
+        }
+        AppTab.AZKAR -> {
+          AzkarScreen(azkarManager = viewModel.azkarManager)
         }
         AppTab.PRAYER_TIMES -> {
           PrayerTimesScreen(
@@ -357,6 +398,15 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
         viewModel.handleVoiceCommand(command)
       },
       lastFeedback = voiceFeedback
+    )
+  }
+
+  // Morning and Evening Azkar Quick Popup Dialog
+  if (showMorningEveningDialog) {
+    MorningEveningAzkarDialog(
+      azkarManager = viewModel.azkarManager,
+      initialCategory = activeAzkarCategory,
+      onDismiss = { viewModel.closeMorningEveningAzkar() }
     )
   }
 }

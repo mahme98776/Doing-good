@@ -38,6 +38,8 @@ fun IslamicAiScreen(
   isLoading: Boolean,
   onSendMessage: (String) -> Unit,
   onVoiceClick: (() -> Unit)? = null,
+  onToggleSpeech: (String) -> Unit = {},
+  currentlySpokenText: String? = null,
   modifier: Modifier = Modifier
 ) {
   var inputText by remember { mutableStateOf("") }
@@ -214,16 +216,30 @@ fun IslamicAiScreen(
                   color = if (isUser) IslamicGold else EmeraldPrimary
                 )
                 if (!isUser) {
-                  IconButton(
-                    onClick = { clipboardManager.setText(AnnotatedString(msg.text)) },
-                    modifier = Modifier.size(24.dp)
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.ContentCopy,
-                      contentDescription = "نسخ الإجابة",
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.size(14.dp)
-                    )
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                      onClick = { onToggleSpeech(msg.text) },
+                      modifier = Modifier.size(24.dp)
+                    ) {
+                      Icon(
+                        imageVector = if (currentlySpokenText == msg.text) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                        contentDescription = "استماع للإجابة صوتياً",
+                        tint = if (currentlySpokenText == msg.text) IslamicGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                      )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    IconButton(
+                      onClick = { clipboardManager.setText(AnnotatedString(msg.text)) },
+                      modifier = Modifier.size(24.dp)
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "نسخ الإجابة",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                      )
+                    }
                   }
                 }
               }

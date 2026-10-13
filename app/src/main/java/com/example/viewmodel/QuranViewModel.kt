@@ -30,6 +30,7 @@ import com.example.ai.VoiceCommandAction
 enum class AppTab(val titleArabic: String) {
   QURAN("المصحف"),
   AUDIO("الاستماع"),
+  AZKAR("الأذكار"),
   PRAYER_TIMES("أوقات الصلاة"),
   QIBLA("القبلة"),
   AI("المساعد الذكي"),
@@ -59,6 +60,35 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   val qiblaManager = QiblaManager(application)
   val prayerTimesManager = com.example.prayer.PrayerTimesManager(application)
   val prayerState = prayerTimesManager.prayerState
+  val azkarManager = com.example.azkar.AzkarManager(application)
+
+  private val _showMorningEveningDialog = MutableStateFlow(false)
+  val showMorningEveningDialog: StateFlow<Boolean> = _showMorningEveningDialog.asStateFlow()
+
+  private val _activeAzkarCategory = MutableStateFlow(com.example.azkar.AzkarCategory.MORNING)
+  val activeAzkarCategory: StateFlow<com.example.azkar.AzkarCategory> = _activeAzkarCategory.asStateFlow()
+
+  fun openMorningEveningAzkar(category: com.example.azkar.AzkarCategory = com.example.azkar.AzkarCategory.MORNING) {
+    _activeAzkarCategory.value = category
+    _showMorningEveningDialog.value = true
+  }
+
+  fun closeMorningEveningAzkar() {
+    _showMorningEveningDialog.value = false
+  }
+
+  val ttsManager = com.example.audio.IslamicTtsManager(application)
+  val isTtsSpeaking: StateFlow<Boolean> = ttsManager.isSpeaking
+  val currentlySpokenText: StateFlow<String?> = ttsManager.currentlySpokenText
+
+  fun toggleAiSpeech(text: String) {
+    ttsManager.toggleSpeech(text)
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    ttsManager.shutdown()
+  }
 
   private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     val vibratorManager = application.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -132,6 +162,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val _bookmarks = MutableStateFlow<List<Bookmark>>(loadBookmarks())
   val bookmarks: StateFlow<List<Bookmark>> = _bookmarks.asStateFlow()
 
+  private val _surahProgress = MutableStateFlow<Map<Int, Int>>(loadSurahProgress())
+  val surahProgress: StateFlow<Map<Int, Int>> = _surahProgress.asStateFlow()
+
   private val _lastRead = MutableStateFlow<Bookmark?>(loadLastRead())
   val lastRead: StateFlow<Bookmark?> = _lastRead.asStateFlow()
 
@@ -200,6 +233,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
           1 -> AppTab.AUDIO
           2 -> AppTab.QIBLA
           3 -> AppTab.AI
+          4 -> AppTab.AZKAR
           else -> AppTab.SEARCH
         }
         _currentTab.value = targetTab
@@ -211,6 +245,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
           val answer = IslamicAiAssistant.askAssistant(action.question)
           _voiceFeedback.value = answer
+          ttsManager.speak(answer)
         }
       }
     }
@@ -270,12 +305,15 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     if (fullAyahs.isNotEmpty()) {
+      val savedAyah = getSurahLastReadAyah(surah.number)
+      val effectiveAyah = savedAyah.coerceIn(1, fullAyahs.size)
+      val ayahText = fullAyahs.getOrNull(effectiveAyah - 1)?.textArabic ?: fullAyahs.first().textArabic
       saveLastRead(Bookmark(
-        id = "${surah.number}_1",
+        id = "${surah.number}_$effectiveAyah",
         surahNumber = surah.number,
-        ayahNumber = 1,
+        ayahNumber = effectiveAyah,
         surahName = surah.nameArabic,
-        ayahText = fullAyahs.first().textArabic
+        ayahText = ayahText
       ))
     }
   }
@@ -340,6 +378,42 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       .putString("last_surah_name", bookmark.surahName)
       .putString("last_ayah_text", bookmark.ayahText)
       .apply()
+  }
+
+  fun recordSurahProgress(surahNumber: Int, ayahNumber: Int, ayahText: String? = null) {
+    if (surahNumber !in 1..114 || ayahNumber < 1) return
+    val currentMap = _surahProgress.value.toMutableMap()
+    currentMap[surahNumber] = ayahNumber
+    _surahProgress.value = currentMap
+    prefs.edit().putInt("surah_progress_$surahNumber", ayahNumber).apply()
+
+    // Also update global last read
+    val surah = QuranRepository.surahsList.find { it.number == surahNumber }
+    if (surah != null) {
+      val text = ayahText ?: ""
+      saveLastRead(Bookmark(
+        id = "${surahNumber}_$ayahNumber",
+        surahNumber = surahNumber,
+        ayahNumber = ayahNumber,
+        surahName = surah.nameArabic,
+        ayahText = text
+      ))
+    }
+  }
+
+  fun getSurahLastReadAyah(surahNumber: Int): Int {
+    return _surahProgress.value[surahNumber] ?: prefs.getInt("surah_progress_$surahNumber", 1)
+  }
+
+  private fun loadSurahProgress(): Map<Int, Int> {
+    val map = mutableMapOf<Int, Int>()
+    for (i in 1..114) {
+      val saved = prefs.getInt("surah_progress_$i", -1)
+      if (saved > 0) {
+        map[i] = saved
+      }
+    }
+    return map
   }
 
   private fun loadLastRead(): Bookmark? {

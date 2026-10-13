@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,6 +34,7 @@ fun TafsirBottomSheet(
   onPlayAudio: () -> Unit
 ) {
   var selectedTab by remember { mutableIntStateOf(0) }
+  var showShareCardDialog by remember { mutableStateOf(false) }
   val tabs = listOf("التفسير الميسر", "تفسير ابن كثير", "المذاهب الأربعة", "أحكام التجويد")
 
   ModalBottomSheet(
@@ -65,7 +67,19 @@ fun TafsirBottomSheet(
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
         }
-        Row {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          FilledTonalIconButton(
+            onClick = { showShareCardDialog = true },
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+              containerColor = MaterialTheme.colorScheme.secondaryContainer
+            )
+          ) {
+            Icon(
+              imageVector = Icons.Default.Share,
+              contentDescription = "مشاركة بطاقة التفسير",
+              tint = MaterialTheme.colorScheme.secondary
+            )
+          }
           FilledTonalIconButton(
             onClick = onPlayAudio,
             colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -197,7 +211,33 @@ fun TafsirBottomSheet(
         }
       }
 
+      Spacer(modifier = Modifier.height(14.dp))
+
+      Button(
+        onClick = { showShareCardDialog = true },
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(
+          containerColor = EmeraldPrimary,
+          contentColor = Color.White
+        ),
+        shape = RoundedCornerShape(12.dp)
+      ) {
+        Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("مشاركة الآية والتفسير كبطاقة دعوية", fontWeight = FontWeight.Bold)
+      }
+
       Spacer(modifier = Modifier.height(24.dp))
     }
+  }
+
+  if (showShareCardDialog) {
+    ShareAyahCardDialog(
+      ayah = ayah,
+      surahName = surahName,
+      surahNumber = ayah.surahNumber,
+      initialIncludeTafsir = true,
+      onDismiss = { showShareCardDialog = false }
+    )
   }
 }

@@ -35,6 +35,7 @@ import com.example.model.ReadingBackgroundTheme
 import com.example.model.Reciter
 import com.example.model.Surah
 import com.example.ui.components.QuranTopBar
+import com.example.ui.dialogs.ShareAyahCardDialog
 import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,6 +58,8 @@ fun SurahReaderScreen(
   onChangeReadingTheme: (ReadingBackgroundTheme) -> Unit,
   onSelectReciter: (Reciter) -> Unit,
   onBack: () -> Unit,
+  initialAyahNumber: Int = 1,
+  onRecordProgress: (surahNumber: Int, ayahNumber: Int, ayahText: String) -> Unit = { _, _, _ -> },
   modifier: Modifier = Modifier
 ) {
   BackHandler { onBack() }
@@ -65,7 +68,31 @@ fun SurahReaderScreen(
   val clipboardManager = LocalClipboardManager.current
   var showSettingsDialog by remember { mutableStateOf(false) }
   var showReciterDialog by remember { mutableStateOf(false) }
+  var shareCardAyah by remember { mutableStateOf<Ayah?>(null) }
   val listState = rememberLazyListState()
+
+  val PAGE_SIZE = 20
+  var isPaginationEnabled by remember { mutableStateOf(false) }
+  var currentPage by remember { mutableStateOf(0) }
+
+  // Scroll to saved last read Ayah on initial open
+  LaunchedEffect(surah.number, ayahs.size) {
+    if (initialAyahNumber > 1 && ayahs.isNotEmpty() && !isPaginationEnabled) {
+      val target = (initialAyahNumber - 1).coerceIn(0, ayahs.size - 1)
+      listState.scrollToItem(target)
+    }
+  }
+
+  // Automatically record reading progress as user scrolls
+  LaunchedEffect(listState, surah.number, ayahs) {
+    snapshotFlow { listState.firstVisibleItemIndex }
+      .collect { firstIndex ->
+        if (ayahs.isNotEmpty() && firstIndex in ayahs.indices) {
+          val currentAyah = ayahs[firstIndex]
+          onRecordProgress(surah.number, currentAyah.ayahNumber, currentAyah.textArabic)
+        }
+      }
+  }
 
   // Scroll to currently playing Ayah if inside this Surah
   LaunchedEffect(playerState.currentAyahNumber, playerState.currentSurahNumber) {
@@ -81,10 +108,6 @@ fun SurahReaderScreen(
     ReadingBackgroundTheme.PURE_WHITE -> Triple(Color(0xFFFDFDFD), Color.White, Color(0xFF1A1A1A))
     ReadingBackgroundTheme.DARK_NIGHT -> Triple(DarkNightBg, DarkNightSurface, TextPrimaryDark)
   }
-
-  val PAGE_SIZE = 20
-  var isPaginationEnabled by remember { mutableStateOf(false) }
-  var currentPage by remember { mutableStateOf(0) }
 
   val totalPages = remember(ayahs.size) {
     if (ayahs.isEmpty()) 1 else ((ayahs.size + PAGE_SIZE - 1) / PAGE_SIZE)
@@ -245,7 +268,37 @@ fun SurahReaderScreen(
                 if (ayahs.isNotEmpty()) onPlayAyah(ayahs.first())
               }
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (initialAyahNumber > 1) {
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = IslamicGold.copy(alpha = 0.15f),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(bottom = 6.dp)
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Bookmark,
+                    contentDescription = null,
+                    tint = IslamicGold,
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "تمت المتابعة من آخر آية توقفت عندها (الآية $initialAyahNumber)",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor
+                  )
+                }
+              }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
           }
         }
 
@@ -268,15 +321,7 @@ fun SurahReaderScreen(
             onPlayAudio = { onPlayAyah(ayah) },
             onShowTafsir = { onShowTafsir(ayah) },
             onToggleBookmark = { onToggleBookmark(ayah) },
-            onShare = {
-              val shareText = "﴿${ayah.textArabic}﴾ [سورة ${surah.nameArabic}: آية ${ayah.ayahNumber}]"
-              val sendIntent = Intent().apply {
-                action = Intent.ACTION_SEND
-                putExtra(Intent.EXTRA_TEXT, shareText)
-                type = "text/plain"
-              }
-              context.startActivity(Intent.createChooser(sendIntent, "مشاركة الآية الكريمة"))
-            },
+            onShare = { shareCardAyah = ayah },
             onCopy = {
               clipboardManager.setText(AnnotatedString("﴿${ayah.textArabic}﴾ [سورة ${surah.nameArabic}: ${ayah.ayahNumber}]"))
             }
@@ -468,6 +513,16 @@ fun SurahReaderScreen(
           Text("إلغاء")
         }
       }
+    )
+  }
+
+  shareCardAyah?.let { ayahToShare ->
+    ShareAyahCardDialog(
+      ayah = ayahToShare,
+      surahName = surah.nameArabic,
+      surahNumber = surah.number,
+      initialIncludeTafsir = false,
+      onDismiss = { shareCardAyah = null }
     )
   }
 }

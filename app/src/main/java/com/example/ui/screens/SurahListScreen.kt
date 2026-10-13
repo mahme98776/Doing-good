@@ -38,6 +38,7 @@ fun SurahListScreen(
   onSelectSurah: (Surah) -> Unit,
   lastRead: Bookmark?,
   onResumeLastRead: (Bookmark) -> Unit,
+  surahProgress: Map<Int, Int> = emptyMap(),
   playerState: AudioPlayerState,
   onTogglePlayPause: () -> Unit,
   onNext: () -> Unit,
@@ -143,6 +144,7 @@ fun SurahListScreen(
       items(filteredSurahs, key = { it.number }) { surah ->
         SurahItemCard(
           surah = surah,
+          savedAyah = surahProgress[surah.number],
           onClick = { onSelectSurah(surah) }
         )
       }
@@ -325,6 +327,7 @@ fun HeroQuranHeader(
 @Composable
 fun SurahItemCard(
   surah: Surah,
+  savedAyah: Int? = null,
   onClick: () -> Unit
 ) {
   Surface(
@@ -394,11 +397,37 @@ fun SurahItemCard(
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(
-              text = "• ص ${surah.startPage}",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (savedAyah != null && savedAyah > 1) {
+              Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = IslamicGold.copy(alpha = 0.2f)
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Bookmark,
+                    contentDescription = null,
+                    tint = IslamicGold,
+                    modifier = Modifier.size(11.dp)
+                  )
+                  Spacer(modifier = Modifier.width(3.dp))
+                  Text(
+                    text = "آية $savedAyah",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = IslamicGold,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
+            } else {
+              Text(
+                text = "• ص ${surah.startPage}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
           }
         }
       }

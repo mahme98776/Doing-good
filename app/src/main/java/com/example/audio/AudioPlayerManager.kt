@@ -3,6 +3,8 @@ package com.example.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.net.wifi.WifiManager
+import android.os.PowerManager
 import com.example.data.QuranRepository
 import com.example.model.Reciter
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +36,13 @@ class AudioPlayerManager(private val context: Context) {
   private val scope = CoroutineScope(Dispatchers.Main + Job())
   private var progressJob: Job? = null
 
+  private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+  private val wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "QuranAudio:PlaybackWakeLock")
+
+  private val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+  @Suppress("DEPRECATION")
+  private val wifiLock = wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "QuranAudio:WifiLock")
+
   private val _playerState = MutableStateFlow(AudioPlayerState())
   val playerState: StateFlow<AudioPlayerState> = _playerState.asStateFlow()
 
@@ -62,6 +71,7 @@ class AudioPlayerManager(private val context: Context) {
     )
 
     try {
+      acquireLocks()
       val mp = MediaPlayer().apply {
         setAudioAttributes(
           AudioAttributes.Builder()
@@ -69,6 +79,7 @@ class AudioPlayerManager(private val context: Context) {
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .build()
         )
+        setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
         setDataSource(audioUrl)
         setOnPreparedListener { player ->
           _playerState.value = _playerState.value.copy(
@@ -78,11 +89,14 @@ class AudioPlayerManager(private val context: Context) {
           )
           player.start()
           startProgressTracking()
+          QuranAudioService.start(context, surahName, ayahNumber, reciter.nameArabic)
         }
         setOnCompletionListener {
           handleAyahComplete()
         }
         setOnErrorListener { _, what, extra ->
+          releaseLocks()
+          QuranAudioService.stop(context)
           _playerState.value = _playerState.value.copy(
             isPlaying = false,
             isBuffering = false,
@@ -94,6 +108,8 @@ class AudioPlayerManager(private val context: Context) {
       }
       mediaPlayer = mp
     } catch (e: Exception) {
+      releaseLocks()
+      QuranAudioService.stop(context)
       _playerState.value = _playerState.value.copy(
         isPlaying = false,
         isBuffering = false,
@@ -109,6 +125,8 @@ class AudioPlayerManager(private val context: Context) {
       val nextAyah = current.currentAyahNumber + 1
       playAyah(current.currentSurahNumber, nextAyah, current.currentSurahName, current.totalVersesInSurah)
     } else {
+      releaseLocks()
+      QuranAudioService.stop(context)
       _playerState.value = current.copy(isPlaying = false, currentPositionMs = 0)
     }
   }
@@ -118,9 +136,13 @@ class AudioPlayerManager(private val context: Context) {
     val current = _playerState.value
     if (mp.isPlaying) {
       mp.pause()
+      releaseLocks()
+      QuranAudioService.stop(context)
       _playerState.value = current.copy(isPlaying = false)
     } else {
+      acquireLocks()
       mp.start()
+      QuranAudioService.start(context, current.currentSurahName, current.currentAyahNumber, current.selectedReciter.nameArabic)
       _playerState.value = current.copy(isPlaying = true)
       startProgressTracking()
     }
@@ -147,11 +169,37 @@ class AudioPlayerManager(private val context: Context) {
 
   fun stop() {
     stopInternal()
+    releaseLocks()
+    QuranAudioService.stop(context)
     _playerState.value = _playerState.value.copy(isPlaying = false, isBuffering = false, currentPositionMs = 0)
+  }
+
+  private fun acquireLocks() {
+    try {
+      if (wakeLock?.isHeld == false) {
+        wakeLock.acquire(180 * 60 * 1000L) // 3 hours timeout max
+      }
+      if (wifiLock?.isHeld == false) {
+        wifiLock.acquire()
+      }
+    } catch (_: Exception) {}
+  }
+
+  private fun releaseLocks() {
+    try {
+      if (wakeLock?.isHeld == true) {
+        wakeLock.release()
+      }
+      if (wifiLock?.isHeld == true) {
+        wifiLock.release()
+      }
+    } catch (_: Exception) {}
   }
 
   private fun stopInternal() {
     progressJob?.cancel()
+    releaseLocks()
+    QuranAudioService.stop(context)
     try {
       mediaPlayer?.stop()
       mediaPlayer?.release()
