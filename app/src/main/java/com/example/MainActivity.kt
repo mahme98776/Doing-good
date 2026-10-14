@@ -91,6 +91,7 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
   val voiceFeedback by viewModel.voiceFeedback.collectAsStateWithLifecycle()
   val showMorningEveningDialog by viewModel.showMorningEveningDialog.collectAsStateWithLifecycle()
   val activeAzkarCategory by viewModel.activeAzkarCategory.collectAsStateWithLifecycle()
+  val currentlySpokenText by viewModel.currentlySpokenText.collectAsStateWithLifecycle()
 
   // Full Screen Reader Screen if activeSurah is selected
   activeSurah?.let { surah ->
@@ -319,7 +320,9 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
             messages = aiMessages,
             isLoading = isAiLoading,
             onSendMessage = { viewModel.sendAiMessage(it) },
-            onVoiceClick = { viewModel.openVoiceDialog() }
+            onVoiceClick = { viewModel.openVoiceDialog() },
+            onToggleSpeech = { viewModel.toggleAiSpeech(it) },
+            currentlySpokenText = currentlySpokenText
           )
         }
         AppTab.SEARCH -> {

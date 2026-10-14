@@ -48,10 +48,10 @@ fun IslamicAiScreen(
 
   val suggestedPrompts = listOf(
     "أحكام النون الساكنة والتنوين بالتفصيل",
-    "مراتب وأحكام القلقلة في التجويد",
-    "حكم قراءة الفاتحة عند المذاهب الأربعة",
+    "كيفية الوضوء الصحيح خطوة بخطوة",
     "قصة نبي الله يوسف والعبر منها",
-    "فضل سورة الكهف وسورة الملك"
+    "فضل سورة الكهف وسورة الملك",
+    "مراتب وأحكام القلقلة في التجويد"
   )
 
   LaunchedEffect(messages.size) {
@@ -302,7 +302,7 @@ fun IslamicAiScreen(
       OutlinedTextField(
         value = inputText,
         onValueChange = { inputText = it },
-        placeholder = { Text("اكتب سؤالك الشرعي أو التجويدي هنا...") },
+        placeholder = { Text("اسأل بالمايك أو اكتب سؤالك هنا...") },
         modifier = Modifier
           .weight(1f)
           .testTag("ai_input_text_field"),

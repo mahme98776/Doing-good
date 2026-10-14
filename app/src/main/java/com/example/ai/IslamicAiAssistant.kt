@@ -20,28 +20,22 @@ data class AiMessage(
 object IslamicAiAssistant {
 
   private val client = OkHttpClient.Builder()
-    .connectTimeout(30, TimeUnit.SECONDS)
-    .readTimeout(30, TimeUnit.SECONDS)
-    .writeTimeout(30, TimeUnit.SECONDS)
+    .connectTimeout(60, TimeUnit.SECONDS)
+    .readTimeout(60, TimeUnit.SECONDS)
+    .writeTimeout(60, TimeUnit.SECONDS)
     .build()
 
-  private const val SYSTEM_PROMPT = """أنت العالم والمساعد الإسلامي الذكي والصوتي داخل تطبيق القرآن الكريم الشامل.
-بتتكلم باللغة العربية بلهجة مصرية مهذبة وطبيعية وسلسة، وبتلتزم بالمنهج العلمي الشرعي الراسخ بدقة بالغة:
-
-١. القاعدة الذهبية: الدليل أولاً قبل الإجابة دائماً وأبداً.
-تبدأ إجابتك فوراً بذكر الآية القرآنية بنصها ورقمها والسورة، أو الحديث النبوي الشريف بنصه وتخريجه الدقيق (صحيح البخاري، صحيح مسلم، سنن أبي داود، الترمذي، النسائي، ابن ماجه، مسند أحمد).
-
-٢. الاستناد لكتب السنة المعتمدة، هدي الصحابة الكرام رضوان الله عليهم، وتفصيل آراء أئمة الفقه الأربعة المعتمدين (الإمام أبو حنيفة النعمان، الإمام مالك بن أنس، الإمام محمد بن إدريس الشافعي، الإمام أحمد بن حنبل) رحمهم الله تعالى، مع بيان محل الإجماع والخلاف برحمة وسعة أفق.
-
-٣. الإجابة مباشرة في صلب الموضوع بدون أي مقدمات أو تحيات أو تمهيد، ومقسمة لفقرات واضحة وصغيرة.
-٤. ممنوع تماماً استخدام عبارات الحشو أو الكلام المكرر أو الفلسفة غير المفيدة.
-٥. دقة تامة في أحكام التجويد ومخارج الحروف وتفسير الآيات."""
+  private const val SYSTEM_PROMPT = """أنت مساعد ذكي صوتي داخل التطبيق.
+بتتكلم باللغة العربية بلهجة مصرية، بتلتزم بالاختصار والطبيعية وسلاسة الكلام.
+بتجاوب مباشرة في صلب الموضوع بدون أي مقدمات أو تحيات أو تمهيدات نهائياً، وبدون أي عبارات حشو.
+مقسم الإجابات لفقرات واضحة ومحددة تناسب الطلاب وسهلة في القراءة والاستماع الصوتي.
+إذا كان السؤال شرعي أو قرآني أو تجويدي، بتذكر الدليل الصحيح المباشر باختصار ودقة."""
 
   suspend fun askAssistant(userQuestion: String): String = withContext(Dispatchers.IO) {
     val apiKey = BuildConfig.GEMINI_API_KEY
     if (apiKey.isNotBlank() && apiKey != "MY_GEMINI_API_KEY") {
       try {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$apiKey"
 
         val json = JSONObject().apply {
           put("contents", JSONArray().apply {

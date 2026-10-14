@@ -85,10 +85,6 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     ttsManager.toggleSpeech(text)
   }
 
-  override fun onCleared() {
-    super.onCleared()
-    ttsManager.shutdown()
-  }
 
   private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     val vibratorManager = application.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -217,17 +213,20 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     when (action) {
       is VoiceCommandAction.PlaySurah -> {
         _voiceFeedback.value = action.responseText
+        ttsManager.speak(action.responseText)
         val surah = action.surah
         audioManager.playAyah(surah.number, 1, surah.nameArabic, surah.totalVerses)
         _currentTab.value = AppTab.AUDIO
       }
       is VoiceCommandAction.OpenSurah -> {
         _voiceFeedback.value = action.responseText
+        ttsManager.speak(action.responseText)
         openSurah(action.surah)
         _showVoiceDialog.value = false
       }
       is VoiceCommandAction.NavigateTab -> {
         _voiceFeedback.value = action.responseText
+        ttsManager.speak(action.responseText)
         val targetTab = when (action.tabIndex) {
           0 -> AppTab.QURAN
           1 -> AppTab.AUDIO
@@ -240,18 +239,13 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       }
       is VoiceCommandAction.AskAssistant -> {
         _voiceFeedback.value = "جاري تحضير الإجابة المباشرة..."
-        sendAiMessage(action.question)
         _currentTab.value = AppTab.AI
-        viewModelScope.launch {
-          val answer = IslamicAiAssistant.askAssistant(action.question)
-          _voiceFeedback.value = answer
-          ttsManager.speak(answer)
-        }
+        sendAiMessage(action.question, speakAudio = true)
       }
     }
   }
 
-  fun sendAiMessage(prompt: String) {
+  fun sendAiMessage(prompt: String, speakAudio: Boolean = true) {
     if (prompt.isBlank() || _isAiLoading.value) return
     val userMsg = AiMessage(sender = "user", text = prompt)
     _aiMessages.value = _aiMessages.value + userMsg
@@ -262,6 +256,10 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       val aiMsg = AiMessage(sender = "ai", text = answer)
       _aiMessages.value = _aiMessages.value + aiMsg
       _isAiLoading.value = false
+      _voiceFeedback.value = answer
+      if (speakAudio) {
+        ttsManager.speak(answer)
+      }
     }
   }
 
@@ -571,6 +569,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   override fun onCleared() {
     super.onCleared()
+    ttsManager.shutdown()
     qiblaManager.stopListening()
     audioManager.release()
   }
