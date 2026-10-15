@@ -41,9 +41,11 @@ fun VoiceAssistantDialog(
   onProcessVoiceCommand: (String) -> Unit,
   lastFeedback: String? = null
 ) {
+  val context = androidx.compose.ui.platform.LocalContext.current
   var isListeningLocal by remember { mutableStateOf(false) }
   var recognizedText by remember { mutableStateOf("") }
   var manualInput by remember { mutableStateOf("") }
+  var speechErrorMessage by remember { mutableStateOf<String?>(null) }
 
   val infiniteTransition = rememberInfiniteTransition(label = "mic_pulse")
   val pulseScale by infiniteTransition.animateFloat(
@@ -65,14 +67,17 @@ fun VoiceAssistantDialog(
       val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
       val spoken = matches?.firstOrNull()
       if (!spoken.isNullOrBlank()) {
+        speechErrorMessage = null
         recognizedText = spoken
         onProcessVoiceCommand(spoken)
       }
+    } else {
+      speechErrorMessage = null
     }
   }
 
   fun startListening() {
-    isListeningLocal = true
+    speechErrorMessage = null
     try {
       val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -81,9 +86,17 @@ fun VoiceAssistantDialog(
         putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, "ar-EG")
         putExtra(RecognizerIntent.EXTRA_PROMPT, "المساعد الصوتي الذكي.. تحدث الآن")
       }
-      speechLauncher.launch(intent)
-    } catch (_: Exception) {
+      val activities = context.packageManager.queryIntentActivities(intent, 0)
+      if (activities.isEmpty()) {
+        isListeningLocal = false
+        speechErrorMessage = "محاكي المتصفح لا يحتوي على تطبيق تحويل الصوت؛ يمكنك كتابة الأمر أو النقر على الأوامر السريعة بالأسفل فوراً."
+      } else {
+        isListeningLocal = true
+        speechLauncher.launch(intent)
+      }
+    } catch (e: Exception) {
       isListeningLocal = false
+      speechErrorMessage = "تعذر تشغيل المايك في المحاكي؛ جرب اختيار أمر من المقترحات أو كتابته."
     }
   }
 
@@ -217,6 +230,24 @@ fun VoiceAssistantDialog(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(12.dp),
             textAlign = TextAlign.Right
+          )
+        }
+      }
+
+      // Speech Error / Emulator notice
+      if (!speechErrorMessage.isNullOrBlank()) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = speechErrorMessage ?: "",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(10.dp),
+            textAlign = TextAlign.Center
           )
         }
       }

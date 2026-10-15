@@ -56,6 +56,14 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val prefs: SharedPreferences =
     application.getSharedPreferences("quran_app_prefs", Context.MODE_PRIVATE)
 
+  val quranDao = com.example.data.local.QuranDatabase.getDatabase(application).quranDao()
+  val surahsFromRoom: StateFlow<List<com.example.data.local.SurahEntity>> =
+    quranDao.getAllSurahsFlow().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList()
+    )
+
   val audioManager = AudioPlayerManager(application)
   val qiblaManager = QiblaManager(application)
   val prayerTimesManager = com.example.prayer.PrayerTimesManager(application)
@@ -270,6 +278,13 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   init {
     qiblaManager.startListening()
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+      try {
+        if (quranDao.getSurahsCount() < 114) {
+          quranDao.insertSurahs(com.example.data.local.QuranSurahMetadata.allSurahEntities)
+        }
+      } catch (e: Exception) {
+        e.printStackTrace()
+      }
       QuranRepository.ensureAllSurahsLoaded(getApplication())
     }
   }
@@ -283,6 +298,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   fun openSurah(surah: Surah) {
     _activeSurah.value = surah
+    QuranRepository.ensureAllSurahsLoaded(getApplication())
     val fullAyahs = QuranRepository.getVersesForSurah(surah.number, getApplication())
     _activeAyahs.value = fullAyahs
 
@@ -475,7 +491,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     val matchedAyahs = mutableListOf<Pair<Surah, Ayah>>()
     if (category == SearchCategory.ALL || category == SearchCategory.QURAN) {
       for (surah in QuranRepository.surahsList) {
-        val ayahs = QuranRepository.getVersesForSurah(surah.number)
+        val ayahs = QuranRepository.getVersesForSurah(surah.number, getApplication())
         for (ayah in ayahs) {
           if (normalizeArabic(ayah.textArabic).contains(normalizedQuery) ||
               normalizeArabic(ayah.textSimple).contains(normalizedQuery) ||

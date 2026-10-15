@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
   entities = [SurahEntity::class, AyahEntity::class],
-  version = 1,
+  version = 2,
   exportSchema = false
 )
 abstract class QuranDatabase : RoomDatabase() {

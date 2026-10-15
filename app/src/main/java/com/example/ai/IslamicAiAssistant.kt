@@ -20,65 +20,74 @@ data class AiMessage(
 object IslamicAiAssistant {
 
   private val client = OkHttpClient.Builder()
-    .connectTimeout(60, TimeUnit.SECONDS)
-    .readTimeout(60, TimeUnit.SECONDS)
-    .writeTimeout(60, TimeUnit.SECONDS)
+    .connectTimeout(30, TimeUnit.SECONDS)
+    .readTimeout(30, TimeUnit.SECONDS)
+    .writeTimeout(30, TimeUnit.SECONDS)
     .build()
 
-  private const val SYSTEM_PROMPT = """أنت مساعد ذكي صوتي داخل التطبيق.
-بتتكلم باللغة العربية بلهجة مصرية، بتلتزم بالاختصار والطبيعية وسلاسة الكلام.
-بتجاوب مباشرة في صلب الموضوع بدون أي مقدمات أو تحيات أو تمهيدات نهائياً، وبدون أي عبارات حشو.
-مقسم الإجابات لفقرات واضحة ومحددة تناسب الطلاب وسهلة في القراءة والاستماع الصوتي.
-إذا كان السؤال شرعي أو قرآني أو تجويدي، بتذكر الدليل الصحيح المباشر باختصار ودقة."""
+  private const val SYSTEM_PROMPT = """أنت العالم والمساعد الإسلامي الذكي والصوتي والتربوي داخل تطبيق القرآن الكريم الشامل.
+بتتكلم باللغة العربية بلهجة مصرية مهذبة وطبيعية وسهلة ومحبوبة جداً ومناسبة للطلاب والأطفال في المدارس:
+
+١. الإجابة مباشرة في صلب الموضوع ومقسمة لفقرات واضحة وقصيرة بدون مقدمات أو تحيات أو تمهيدات أو عبارات حشو إطلاقاً.
+٢. التزم بشرح الفكرة بشكل تفصيلي وسهل وجميل يفهمه طالب في الصف الأول الابتدائي، واستخدم أمثلة تشبيهية مبهجة ومفهومة.
+٣. القاعدة الحتمية الصارمة: الدليل أولاً دائماً وأبداً:
+   - الآية القرآنية الكريمة بنصها المضبوط واسم السورة ورقم الآية.
+   - أو الحديث النبوي الشريف بنصه الصريح وتخريجه الدقيق من كتب السنة المعتمدة (البخاري، مسلم، أبو داود، الترمذي، النسائي، ابن ماجه، مسند أحمد).
+٤. تفصيل آراء أئمة الفقه الأربعة (أبو حنيفة، مالك، الشافعي، أحمد بن حنبل) بأسلوب ميسر وواضح يوضح رحمة الشريعة وسماحتها.
+٥. في أحكام التجويد: توضيح النطق السليم ومخارج الحروف مع مثال قرآني ميسر للأطفال والناشئة."""
 
   suspend fun askAssistant(userQuestion: String): String = withContext(Dispatchers.IO) {
     val apiKey = BuildConfig.GEMINI_API_KEY
     if (apiKey.isNotBlank() && apiKey != "MY_GEMINI_API_KEY") {
-      try {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$apiKey"
+      // Try primary model: gemini-3.5-flash, then fallback to gemini-flash-latest
+      val models = listOf("gemini-3.5-flash", "gemini-flash-latest")
+      for (modelName in models) {
+        try {
+          val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent?key=$apiKey"
 
-        val json = JSONObject().apply {
-          put("contents", JSONArray().apply {
-            put(JSONObject().apply {
-              put("parts", JSONArray().apply {
-                put(JSONObject().put("text", userQuestion))
+          val json = JSONObject().apply {
+            put("contents", JSONArray().apply {
+              put(JSONObject().apply {
+                put("parts", JSONArray().apply {
+                  put(JSONObject().put("text", userQuestion))
+                })
               })
             })
-          })
-          put("systemInstruction", JSONObject().apply {
-            put("parts", JSONArray().apply {
-              put(JSONObject().put("text", SYSTEM_PROMPT))
+            put("systemInstruction", JSONObject().apply {
+              put("parts", JSONArray().apply {
+                put(JSONObject().put("text", SYSTEM_PROMPT))
+              })
             })
-          })
-          put("generationConfig", JSONObject().apply {
-            put("temperature", 0.3)
-            put("maxOutputTokens", 1200)
-          })
-        }
-
-        val requestBody = json.toString().toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
-          .url(url)
-          .post(requestBody)
-          .build()
-
-        val response = client.newCall(request).execute()
-        val responseString = response.body?.string() ?: ""
-
-        if (response.isSuccessful) {
-          val root = JSONObject(responseString)
-          val candidates = root.optJSONArray("candidates")
-          val firstCandidate = candidates?.optJSONObject(0)
-          val content = firstCandidate?.optJSONObject("content")
-          val parts = content?.optJSONArray("parts")
-          val text = parts?.optJSONObject(0)?.optString("text")
-
-          if (!text.isNullOrBlank()) {
-            return@withContext text.trim()
+            put("generationConfig", JSONObject().apply {
+              put("temperature", 0.3)
+              put("maxOutputTokens", 1200)
+            })
           }
+
+          val requestBody = json.toString().toRequestBody("application/json".toMediaType())
+          val request = Request.Builder()
+            .url(url)
+            .post(requestBody)
+            .build()
+
+          val response = client.newCall(request).execute()
+          val responseString = response.body?.string() ?: ""
+
+          if (response.isSuccessful) {
+            val root = JSONObject(responseString)
+            val candidates = root.optJSONArray("candidates")
+            val firstCandidate = candidates?.optJSONObject(0)
+            val content = firstCandidate?.optJSONObject("content")
+            val parts = content?.optJSONArray("parts")
+            val text = parts?.optJSONObject(0)?.optString("text")
+
+            if (!text.isNullOrBlank()) {
+              return@withContext text.trim()
+            }
+          }
+        } catch (_: Exception) {
+          // Try next model or fallback
         }
-      } catch (_: Exception) {
-        // Fallback to offline knowledge base
       }
     }
 

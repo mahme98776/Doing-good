@@ -9,9 +9,10 @@ data class SurahEntity(
   val nameArabic: String,
   val nameEnglish: String,
   val englishTranslation: String,
-  val revelationType: String,
-  val totalVerses: Int,
-  val startPage: Int
+  val revelationType: String, // مكية أو مدنية
+  val totalVerses: Int, // عدد آيات السورة
+  val startPage: Int, // رقم صفحة البداية
+  val openingAyah: String = "" // الآيات الافتتاحية للمعاينة من الخارج
 )
 
 @Entity(

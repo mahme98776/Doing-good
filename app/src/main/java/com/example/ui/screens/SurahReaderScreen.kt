@@ -234,7 +234,7 @@ fun SurahReaderScreen(
           )
           Spacer(modifier = Modifier.height(18.dp))
           Text(
-            text = "جاري فتح سورة ${surah.nameArabic} بالرسم العثماني المعتمد...",
+            text = "جاري تحميل سورة ${surah.nameArabic}...",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = EmeraldPrimary,
@@ -242,11 +242,30 @@ fun SurahReaderScreen(
           )
           Spacer(modifier = Modifier.height(6.dp))
           Text(
-            text = "مصحف المدينة النبوية الكامل • قاعدة بيانات Room أوفلاين",
+            text = "الرسم العثماني برواية حفص عن عاصم",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
           )
+          Spacer(modifier = Modifier.height(20.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(
+              onClick = onBack,
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldPrimary)
+            ) {
+              Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("رجوع للقائمة")
+            }
+            Button(
+              onClick = onRetryLoadSurah,
+              colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+            ) {
+              Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("إعادة المحاولة")
+            }
+          }
         }
       }
     } else {
@@ -572,7 +591,7 @@ fun SurahOrnamentHeader(
         Text("بدء الاستماع للسورة")
       }
 
-      if (surah.number != 9) { // Except At-Tawbah
+      if (surah.number != 9 && surah.number != 1) { // Except At-Tawbah and Al-Fatihah (which starts with Basmala as Ayah 1)
         Spacer(modifier = Modifier.height(14.dp))
         Text(
           text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",

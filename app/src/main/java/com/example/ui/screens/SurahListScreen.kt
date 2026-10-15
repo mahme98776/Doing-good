@@ -19,23 +19,39 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.AudioPlayerState
 import com.example.data.QuranRepository
+import com.example.data.local.SurahEntity
 import com.example.model.Bookmark
 import com.example.model.Surah
 import com.example.ui.components.MiniAudioPlayerBar
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.IslamicGold
 import com.example.utils.HijriCalendarHelper
 
+data class SurahDisplayItem(
+  val number: Int,
+  val nameArabic: String,
+  val nameEnglish: String,
+  val englishTranslation: String,
+  val revelationType: String, // مكية أو مدنية
+  val totalVerses: Int,
+  val startPage: Int,
+  val openingAyah: String
+)
+
 @Composable
 fun SurahListScreen(
+  surahsFromRoom: List<SurahEntity> = emptyList(),
   onSelectSurah: (Surah) -> Unit,
+  onPlaySurah: (Surah) -> Unit = {},
   lastRead: Bookmark?,
   onResumeLastRead: (Bookmark) -> Unit,
   surahProgress: Map<Int, Int> = emptyMap(),
@@ -48,21 +64,64 @@ fun SurahListScreen(
   modifier: Modifier = Modifier
 ) {
   var filterType by remember { mutableStateOf("ALL") }
+  var sortOrder by remember { mutableStateOf("ORDER") } // ORDER, MOST_VERSES, LEAST_VERSES
   var searchQuery by remember { mutableStateOf("") }
 
-  val filteredSurahs = remember(filterType, searchQuery) {
-    QuranRepository.surahsList.filter { surah ->
+  // Unify list from Room Database (or fallback to QuranSurahMetadata while loading)
+  val allSurahs = remember(surahsFromRoom) {
+    if (surahsFromRoom.isNotEmpty()) {
+      surahsFromRoom.map { entity ->
+        SurahDisplayItem(
+          number = entity.number,
+          nameArabic = entity.nameArabic,
+          nameEnglish = entity.nameEnglish,
+          englishTranslation = entity.englishTranslation,
+          revelationType = entity.revelationType,
+          totalVerses = entity.totalVerses,
+          startPage = entity.startPage,
+          openingAyah = if (entity.openingAyah.isNotBlank()) entity.openingAyah else {
+            com.example.data.local.QuranSurahMetadata.getOpeningAyah(entity.number)
+          }
+        )
+      }
+    } else {
+      com.example.data.local.QuranSurahMetadata.allSurahEntities.map { entity ->
+        SurahDisplayItem(
+          number = entity.number,
+          nameArabic = entity.nameArabic,
+          nameEnglish = entity.nameEnglish,
+          englishTranslation = entity.englishTranslation,
+          revelationType = entity.revelationType,
+          totalVerses = entity.totalVerses,
+          startPage = entity.startPage,
+          openingAyah = entity.openingAyah
+        )
+      }
+    }
+  }
+
+  // Filter and sort surahs interactively
+  val filteredSurahs = remember(allSurahs, filterType, sortOrder, searchQuery) {
+    var list = allSurahs.filter { item ->
       val matchesType = when (filterType) {
-        "MAKKI" -> surah.revelationType == "مكية"
-        "MADANI" -> surah.revelationType == "مدنية"
+        "MAKKI" -> item.revelationType == "مكية"
+        "MADANI" -> item.revelationType == "مدنية"
         else -> true
       }
-      val matchesSearch = if (searchQuery.isBlank()) true else {
-        surah.nameArabic.contains(searchQuery.trim()) ||
-            surah.nameEnglish.contains(searchQuery.trim(), ignoreCase = true) ||
-            surah.number.toString() == searchQuery.trim()
+      val q = searchQuery.trim()
+      val matchesSearch = if (q.isBlank()) true else {
+        item.nameArabic.contains(q) ||
+            item.nameEnglish.contains(q, ignoreCase = true) ||
+            item.number.toString() == q ||
+            item.openingAyah.contains(q)
       }
       matchesType && matchesSearch
+    }
+
+    when (sortOrder) {
+      "MOST_VERSES" -> list.sortedByDescending { it.totalVerses }
+      "LEAST_VERSES" -> list.sortedBy { it.totalVerses }
+      else -> list.sortedBy { it.number }
     }
   }
 
@@ -70,7 +129,7 @@ fun SurahListScreen(
     LazyColumn(
       modifier = Modifier
         .fillMaxSize()
-        .padding(horizontal = 16.dp),
+        .padding(horizontal = 14.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
       // Top Hero Card (Last Read & Welcome)
@@ -78,9 +137,10 @@ fun SurahListScreen(
         Spacer(modifier = Modifier.height(8.dp))
         HeroQuranHeader(
           lastRead = lastRead,
-          onResumeLastRead = onResumeLastRead
+          onResumeLastRead = onResumeLastRead,
+          databaseCount = if (surahsFromRoom.isNotEmpty()) surahsFromRoom.size else 114
         )
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
       }
 
       // Search bar for quick Surah lookup
@@ -91,9 +151,9 @@ fun SurahListScreen(
           modifier = Modifier
             .fillMaxWidth()
             .testTag("surah_search_input"),
-          placeholder = { Text("ابحث عن سورة بالاسم أو الرقم...") },
+          placeholder = { Text("ابحث عن سورة بالاسم، الرقم، أو آية من مطلعها...") },
           leadingIcon = {
-            Icon(imageVector = Icons.Default.Search, contentDescription = "بحث")
+            Icon(imageVector = Icons.Default.Search, contentDescription = "بحث", tint = EmeraldPrimary)
           },
           trailingIcon = {
             if (searchQuery.isNotEmpty()) {
@@ -106,46 +166,110 @@ fun SurahListScreen(
           shape = RoundedCornerShape(14.dp),
           colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = EmeraldPrimary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
           )
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
       }
 
-      // Filter Chips (الكل، مكية، مدنية)
+      // Filter Chips (مكان النزول: الكل، مكية، مدنية)
       item {
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
           FilterChip(
             selected = filterType == "ALL",
             onClick = { filterType = "ALL" },
-            label = { Text("جميع السور (114)") },
+            label = { Text("الكل (١١٤)") },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = EmeraldPrimary,
+              selectedLabelColor = Color.White
+            ),
             modifier = Modifier.testTag("filter_all_surahs")
           )
           FilterChip(
             selected = filterType == "MAKKI",
             onClick = { filterType = "MAKKI" },
-            label = { Text("مكية (86)") },
+            label = { Text("مكية 🕋 (٨٦)") },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = EmeraldPrimary,
+              selectedLabelColor = Color.White
+            ),
             modifier = Modifier.testTag("filter_makki_surahs")
           )
           FilterChip(
             selected = filterType == "MADANI",
             onClick = { filterType = "MADANI" },
-            label = { Text("مدنية (28)") },
+            label = { Text("مدنية 🕌 (٢٨)") },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = EmeraldPrimary,
+              selectedLabelColor = Color.White
+            ),
             modifier = Modifier.testTag("filter_madani_surahs")
           )
         }
-        Spacer(modifier = Modifier.height(4.dp))
       }
 
-      // List of Surahs
-      items(filteredSurahs, key = { it.number }) { surah ->
-        SurahItemCard(
-          surah = surah,
-          savedAyah = surahProgress[surah.number],
-          onClick = { onSelectSurah(surah) }
+      // Sort / Ordering Row
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = "قائمة السور من قاعدة بيانات Room (${filteredSurahs.size} سورة)",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = EmeraldDark
+          )
+
+          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            AssistChip(
+              onClick = {
+                sortOrder = when (sortOrder) {
+                  "ORDER" -> "MOST_VERSES"
+                  "MOST_VERSES" -> "LEAST_VERSES"
+                  else -> "ORDER"
+                }
+              },
+              label = {
+                Text(
+                  text = when (sortOrder) {
+                    "MOST_VERSES" -> "الأكثر آيات ⬇"
+                    "LEAST_VERSES" -> "الأقل آيات ⬆"
+                    else -> "ترتيب المصحف 🔢"
+                  },
+                  fontSize = 11.sp
+                )
+              },
+              leadingIcon = {
+                Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(14.dp), tint = EmeraldPrimary)
+              }
+            )
+          }
+        }
+      }
+
+      // List of Surahs with Outward Verse Previews
+      items(filteredSurahs, key = { it.number }) { item ->
+        val surahObj = Surah(
+          number = item.number,
+          nameArabic = item.nameArabic,
+          nameEnglish = item.nameEnglish,
+          englishTranslation = item.englishTranslation,
+          revelationType = item.revelationType,
+          totalVerses = item.totalVerses,
+          startPage = item.startPage
+        )
+
+        SurahInteractiveItemCard(
+          item = item,
+          savedAyah = surahProgress[item.number],
+          onOpenSurah = { onSelectSurah(surahObj) },
+          onPlaySurah = { onPlaySurah(surahObj) }
         )
       }
 
@@ -172,7 +296,8 @@ fun SurahListScreen(
 @Composable
 fun HeroQuranHeader(
   lastRead: Bookmark?,
-  onResumeLastRead: (Bookmark) -> Unit
+  onResumeLastRead: (Bookmark) -> Unit,
+  databaseCount: Int = 114
 ) {
   Surface(
     shape = RoundedCornerShape(20.dp),
@@ -188,55 +313,80 @@ fun HeroQuranHeader(
             colors = listOf(EmeraldDark, EmeraldPrimary)
           )
         )
-        .padding(18.dp)
+        .padding(16.dp)
     ) {
       Column {
-        // Prominent Hijri Date Display
-        Surface(
-          shape = RoundedCornerShape(8.dp),
-          color = IslamicGold.copy(alpha = 0.25f),
-          modifier = Modifier.padding(bottom = 8.dp)
+        // Hijri Date and Room DB Badge
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = IslamicGold.copy(alpha = 0.25f)
           ) {
-            Icon(
-              imageVector = Icons.Default.CalendarMonth,
-              contentDescription = "التاريخ الهجري",
-              tint = IslamicGold,
-              modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = HijriCalendarHelper.getCurrentHijriDateString(),
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.Bold,
-              color = Color.White
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Default.CalendarMonth,
+                contentDescription = "التاريخ الهجري",
+                tint = IslamicGold,
+                modifier = Modifier.size(14.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = HijriCalendarHelper.getCurrentHijriDateString(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+              )
+            }
+          }
+
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = Color.White.copy(alpha = 0.2f)
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Default.Storage,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(13.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = "قاعدة بيانات Room • $databaseCount سورة",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold
+              )
+            }
           }
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "السلام عليكم ورحمة الله وبركاته",
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.SemiBold,
-              color = IslamicGold
-            )
-            Text(
-              text = "القرآن الكريم كامل • بدون إنترنت (Offline)",
-              style = MaterialTheme.typography.headlineSmall,
+              text = "المصحف الشريف بالرسم العثماني",
+              style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
               color = Color.White
             )
             Text(
-              text = "١١٤ سورة كاملة بـ ٦٢٣٦ آية مع التفسير والبحث المدمج",
+              text = "جميع الآيات تظهر بوضوح في القائمة مع التلاوة الصوتية",
               style = MaterialTheme.typography.bodySmall,
               color = Color.White.copy(alpha = 0.85f)
             )
@@ -244,80 +394,79 @@ fun HeroQuranHeader(
 
           Box(
             modifier = Modifier
-              .size(46.dp)
+              .size(44.dp)
               .clip(CircleShape)
               .background(IslamicGold.copy(alpha = 0.2f))
               .border(1.dp, IslamicGold, CircleShape),
             contentAlignment = Alignment.Center
           ) {
             Icon(
-              imageVector = Icons.Default.MenuBook,
-              contentDescription = "المصحف الشريف",
+              imageVector = Icons.Default.AutoStories,
+              contentDescription = null,
               tint = IslamicGold,
-              modifier = Modifier.size(26.dp)
+              modifier = Modifier.size(22.dp)
             )
           }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Last Read Bar
+        // Resume Reading Widget
         if (lastRead != null) {
+          Spacer(modifier = Modifier.height(12.dp))
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color.White.copy(alpha = 0.12f),
+            color = Color.Black.copy(alpha = 0.25f),
             modifier = Modifier
               .fillMaxWidth()
               .clickable { onResumeLastRead(lastRead) }
-              .testTag("resume_last_read_button")
+              .testTag("resume_reading_card")
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                  imageVector = Icons.Default.Bookmark,
-                  contentDescription = "آخر موضع",
-                  tint = IslamicGold,
-                  modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(IslamicGold.copy(alpha = 0.3f)),
+                  contentAlignment = Alignment.Center
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Bookmark,
+                    contentDescription = null,
+                    tint = IslamicGold,
+                    modifier = Modifier.size(16.dp)
+                  )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Column {
                   Text(
-                    text = "آخر قراءة: سورة ${lastRead.surahName}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "مواصلة القراءة: سورة ${lastRead.surahName}",
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                   )
                   Text(
-                    text = "آية رقم ${lastRead.ayahNumber}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.75f)
+                    text = "الآية رقم ${lastRead.ayahNumber}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = IslamicGold
                   )
                 }
               }
 
-              FilledTonalButton(
-                onClick = { onResumeLastRead(lastRead) },
-                colors = ButtonDefaults.filledTonalButtonColors(
-                  containerColor = IslamicGold,
-                  contentColor = Color.White
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(8.dp)
-              ) {
-                Text("متابعة", style = MaterialTheme.typography.labelMedium)
-              }
+              Icon(
+                imageVector = Icons.Default.ArrowForward,
+                contentDescription = "متابعة",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+              )
             }
           }
-        } else {
-          Text(
-            text = "اختر سورة مباركة لتبدأ التلاوة والاستماع والتفسير",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.85f)
-          )
         }
       }
     }
@@ -325,128 +474,240 @@ fun HeroQuranHeader(
 }
 
 @Composable
-fun SurahItemCard(
-  surah: Surah,
+fun SurahInteractiveItemCard(
+  item: SurahDisplayItem,
   savedAyah: Int? = null,
-  onClick: () -> Unit
+  onOpenSurah: () -> Unit,
+  onPlaySurah: () -> Unit
 ) {
+  val isMakki = item.revelationType == "مكية"
+  var isVerseExpanded by remember { mutableStateOf(false) }
+
   Surface(
     shape = RoundedCornerShape(14.dp),
     color = MaterialTheme.colorScheme.surface,
-    tonalElevation = 1.dp,
     modifier = Modifier
       .fillMaxWidth()
       .border(
         1.dp,
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
         RoundedCornerShape(14.dp)
       )
-      .clickable { onClick() }
-      .testTag("surah_item_${surah.number}")
+      .clickable { onOpenSurah() }
+      .testTag("surah_item_${item.number}")
   ) {
-    Row(
+    Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween
+        .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        // Islamic Number Badge
-        Box(
-          modifier = Modifier
-            .size(42.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(EmeraldContainer),
-          contentAlignment = Alignment.Center
-        ) {
-          Text(
-            text = "${surah.number}",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = EmeraldPrimary
-          )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column {
-          Text(
-            text = "سورة ${surah.nameArabic}",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+      // Top Row: Number, Surah Name, Revelation Place, Verses Count
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          // Islamic Number Badge
+          Box(
+            modifier = Modifier
+              .size(42.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(EmeraldContainer),
+            contentAlignment = Alignment.Center
           ) {
-            Surface(
-              shape = RoundedCornerShape(4.dp),
-              color = if (surah.revelationType == "مكية") EmeraldPrimary.copy(alpha = 0.1f) else IslamicGold.copy(alpha = 0.15f)
-            ) {
-              Text(
-                text = surah.revelationType,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (surah.revelationType == "مكية") EmeraldPrimary else IslamicGold,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-              )
-            }
             Text(
-              text = "• ${surah.totalVerses} آية",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
+              text = "${item.number}",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = EmeraldPrimary
             )
-            if (savedAyah != null && savedAyah > 1) {
+          }
+
+          Spacer(modifier = Modifier.width(12.dp))
+
+          Column {
+            Text(
+              text = "سورة ${item.nameArabic}",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              // Revelation place (مكية / مدنية)
               Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = IslamicGold.copy(alpha = 0.2f)
+                color = if (isMakki) EmeraldPrimary.copy(alpha = 0.12f) else IslamicGold.copy(alpha = 0.18f)
               ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Bookmark,
-                    contentDescription = null,
-                    tint = IslamicGold,
-                    modifier = Modifier.size(11.dp)
-                  )
-                  Spacer(modifier = Modifier.width(3.dp))
-                  Text(
-                    text = "آية $savedAyah",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = IslamicGold,
-                    fontWeight = FontWeight.Bold
-                  )
-                }
+                Text(
+                  text = if (isMakki) "مكية 🕋" else "مدنية 🕌",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = if (isMakki) EmeraldPrimary else IslamicGold,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
               }
-            } else {
+              // Number of Verses
               Text(
-                text = "• ص ${surah.startPage}",
+                text = "• ${item.totalVerses} آية",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+              // Page in Quran
+              Text(
+                text = "• ص ${item.startPage}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
               )
             }
           }
         }
+
+        // English Name & Translation Calligraphy
+        Column(horizontalAlignment = Alignment.End) {
+          Text(
+            text = item.nameEnglish,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Text(
+            text = item.englishTranslation,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
       }
 
-      // English Name & Translation Calligraphy
-      Column(horizontalAlignment = Alignment.End) {
-        Text(
-          text = surah.nameEnglish,
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-          text = surah.englishTranslation,
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // الآيات القرآنية المعروضة بره على البطاقة بشكل تفاعلي وكامل
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = GoldContainer.copy(alpha = 0.32f),
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable { isVerseExpanded = !isVerseExpanded }
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Default.MenuBook,
+                contentDescription = null,
+                tint = EmeraldPrimary,
+                modifier = Modifier.size(13.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = "مطلع السورة الكريمة (قاعدة بيانات Room):",
+                style = MaterialTheme.typography.labelSmall,
+                color = EmeraldDark,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp
+              )
+            }
+
+            Text(
+              text = if (isVerseExpanded) "عرض أقل ▲" else "عرض كامل الآية ▼",
+              style = MaterialTheme.typography.labelSmall,
+              color = EmeraldPrimary,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 10.sp
+            )
+          }
+
+          Spacer(modifier = Modifier.height(4.dp))
+
+          Text(
+            text = "﴿ ${item.openingAyah} ﴾",
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Right,
+            maxLines = if (isVerseExpanded) 20 else 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      // Bottom Action Bar: Quick Play, Saved Ayah, Open Surah
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        if (savedAyah != null && savedAyah > 1) {
+          Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = IslamicGold.copy(alpha = 0.15f)
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Default.Bookmark,
+                contentDescription = null,
+                tint = IslamicGold,
+                modifier = Modifier.size(13.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = "وصلت لآية $savedAyah",
+                style = MaterialTheme.typography.labelSmall,
+                color = IslamicGold,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+        } else {
+          Spacer(modifier = Modifier.width(1.dp))
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          // Quick Audio Play Button from Outside
+          FilledTonalButton(
+            onClick = onPlaySurah,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = EmeraldContainer),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.height(34.dp)
+          ) {
+            Icon(Icons.Default.VolumeUp, contentDescription = "استماع", tint = EmeraldPrimary, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("استماع", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
+          }
+
+          // Full Reader Open Button
+          Button(
+            onClick = onOpenSurah,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.height(34.dp)
+          ) {
+            Text("قراءة السورة", style = MaterialTheme.typography.labelSmall)
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(Icons.Default.ArrowForward, contentDescription = "قراءة", modifier = Modifier.size(14.dp))
+          }
+        }
       }
     }
   }

@@ -60,10 +60,12 @@ fun SearchAndStoriesScreen(
 ) {
   var activeMainSection by remember { mutableIntStateOf(0) }
   val sections = listOf(
-    "البحث الشامل",
+    "السنّة النبوية 📜",
+    "قصص الأنبياء 🕌",
+    "البحث القرآني 🔍",
     "ختمة القرآن 📖",
     "المحفوظات (${bookmarks.size})",
-    "الأذكار والسبحة"
+    "السبحة الإلكترونية 📿"
   )
 
   Column(
@@ -73,9 +75,10 @@ fun SearchAndStoriesScreen(
   ) {
     Spacer(modifier = Modifier.height(6.dp))
 
-    // Top 3-section Segmented Tabs
-    TabRow(
+    // Top Scrollable Segmented Tabs
+    ScrollableTabRow(
       selectedTabIndex = activeMainSection,
+      edgePadding = 6.dp,
       containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
       contentColor = EmeraldPrimary,
       modifier = Modifier.clip(RoundedCornerShape(12.dp))
@@ -98,7 +101,9 @@ fun SearchAndStoriesScreen(
     Spacer(modifier = Modifier.height(10.dp))
 
     when (activeMainSection) {
-      0 -> SearchAndStoriesContent(
+      0 -> SunnahSection()
+      1 -> StoriesSection()
+      2 -> SearchAndStoriesContent(
         searchQuery = searchQuery,
         searchCategory = searchCategory,
         searchResults = searchResults,
@@ -108,15 +113,15 @@ fun SearchAndStoriesScreen(
         onPlayAyah = onPlayAyah,
         onShowTafsir = onShowTafsir
       )
-      1 -> KhatmaSection(
+      3 -> KhatmaSection(
         targetDays = khatmaTargetDays,
         startMillis = khatmaStartMillis,
         lastReadBookmark = lastReadBookmark,
         onSetTargetDays = onSetKhatmaTargetDays,
         onResetKhatma = onResetKhatma
       )
-      2 -> BookmarksSection(bookmarks = bookmarks, onSelect = onSelectBookmark)
-      3 -> Column(modifier = Modifier.fillMaxSize()) {
+      4 -> BookmarksSection(bookmarks = bookmarks, onSelect = onSelectBookmark)
+      5 -> Column(modifier = Modifier.fillMaxSize()) {
         TasbihSection(
           count = tasbihCount,
           selectedPhrase = selectedTasbihPhrase,
