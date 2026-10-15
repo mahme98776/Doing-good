@@ -1,6 +1,10 @@
 {
-  "name": "القرآن الكريم والقبلة",
-  "description": "تطبيق إسلامي شامل للقرآن الكريم، التلاوات الصوتية، التفاسير المعتمدة، تحديد اتجاه القبلة، والبحث المتقدم",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "المساعد الذكي",
+  "description": "مساعد صوتي وكتابي ذكي وودود للأطفال والطلاب في الصف الأول الابتدائي مدعوم بـ Gemini",
+  "requestFramePermissions": [
+    "android.permission.RECORD_AUDIO"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

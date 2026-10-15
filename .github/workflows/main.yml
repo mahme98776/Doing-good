@@ -14,76 +14,57 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - name: Checkout Code
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          java-version: '21'
           distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: false
-
-      - name: Setup Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Accept Android SDK Licenses
+      - name: Accept Android SDK Licenses & Install API 36
         run: |
-          yes | sdkmanager --licenses 2>/dev/null || true
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" || true
 
-      - name: Configure Secrets & Environment
-        env:
-          SECRET_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Prepare Environment and Secrets
         run: |
-          echo "Setting up .env file for Secrets Gradle Plugin..."
-          if [ -n "$SECRET_KEY" ]; then
-            echo "GEMINI_API_KEY=$SECRET_KEY" > .env
+          if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then
+            echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
           elif [ -f .env.example ]; then
             cp .env.example .env
           else
-            echo "GEMINI_API_KEY=ci_build_placeholder_key" > .env
+            echo "GEMINI_API_KEY=DEFAULT_GEMINI_KEY" > .env
+          fi
+          if [ ! -f debug.keystore ] && [ ! -f app/debug.keystore ]; then
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" || true
           fi
 
-          # Ensure local.properties points to Android SDK
-          if [ -n "$ANDROID_HOME" ]; then
-            echo "sdk.dir=$ANDROID_HOME" > local.properties
-          fi
-
-      - name: Restore or Generate Debug Keystore
+      - name: Make Gradlew Executable
         run: |
-          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
-            base64 -d debug.keystore.base64 > debug.keystore 2>/dev/null || base64 --decode debug.keystore.base64 > debug.keystore
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+          else
+            gradle wrapper
+            chmod +x gradlew
           fi
-          if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
-      - name: Fix Line Endings & Execution Permissions
-        run: |
-          sed -i -e 's/\r$//' gradlew
-          chmod +x gradlew
-
-      - name: Build Debug APK
-        id: build_apk
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Run Unit Tests
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         continue-on-error: true
-        run: ./gradlew testDebugUnitTest --no-daemon --continue
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Upload Debug APK Artifact
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: QuranApp-debug-apk
+          name: SmartHelper-Debug-APK
           path: app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          if-no-files-found: warn
           overwrite: true

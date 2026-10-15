@@ -1,60 +1,56 @@
 package com.example.ui.theme
 
-import android.os.Build
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
-private val DarkColorScheme =
-  darkColorScheme(
-    primary = EmeraldLight,
-    onPrimary = androidx.compose.ui.graphics.Color.White,
-    primaryContainer = EmeraldDark,
-    onPrimaryContainer = EmeraldContainer,
-    secondary = IslamicGoldLight,
-    onSecondary = androidx.compose.ui.graphics.Color.Black,
-    secondaryContainer = IslamicGoldDark,
-    onSecondaryContainer = GoldContainer,
-    background = DarkNightBg,
-    onBackground = TextPrimaryDark,
-    surface = DarkNightSurface,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = DarkNightSurfaceVariant,
-    onSurfaceVariant = TextSecondaryDark,
-    outline = DarkNightBorder
-  )
-
-private val LightColorScheme =
-  lightColorScheme(
-    primary = EmeraldPrimary,
-    onPrimary = androidx.compose.ui.graphics.Color.White,
-    primaryContainer = EmeraldContainer,
-    onPrimaryContainer = OnEmeraldContainer,
-    secondary = IslamicGold,
-    onSecondary = androidx.compose.ui.graphics.Color.White,
-    secondaryContainer = GoldContainer,
-    onSecondaryContainer = OnGoldContainer,
-    background = WarmParchmentBg,
-    onBackground = TextPrimaryLight,
-    surface = ParchmentSurface,
-    onSurface = TextPrimaryLight,
-    surfaceVariant = androidx.compose.ui.graphics.Color(0xFFF0EBE1),
-    onSurfaceVariant = TextSecondaryLight,
-    outline = ParchmentBorder
-  )
+private val LightColorScheme = lightColorScheme(
+    primary = KidPrimary,
+    onPrimary = KidOnPrimary,
+    primaryContainer = KidPrimaryContainer,
+    onPrimaryContainer = KidOnPrimaryContainer,
+    secondary = KidSecondary,
+    onSecondary = KidOnSecondary,
+    secondaryContainer = KidSecondaryContainer,
+    onSecondaryContainer = KidOnSecondaryContainer,
+    tertiary = KidTertiary,
+    onTertiary = KidOnTertiary,
+    tertiaryContainer = KidTertiaryContainer,
+    onTertiaryContainer = KidOnTertiaryContainer,
+    background = KidBackground,
+    surface = KidSurface,
+    surfaceVariant = KidSurfaceVariant,
+    onSurface = KidOnSurface,
+    onSurfaceVariant = KidOnSurfaceVariant
+)
 
 @Composable
-fun MyApplicationTheme(
-  darkTheme: Boolean = isSystemInDarkTheme(),
-  dynamicColor: Boolean = false,
-  content: @Composable () -> Unit,
+fun SmartHelperTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
 ) {
-  val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = LightColorScheme
 
-  MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            window?.let {
+                WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = true
+            }
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = Typography,
+        content = content
+    )
 }

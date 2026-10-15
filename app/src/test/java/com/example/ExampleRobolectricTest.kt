@@ -11,11 +11,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ExampleRobolectricTest {
-
-  @Test
-  fun `read string from context`() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val appName = context.getString(R.string.app_name)
-    assertEquals("القرآن الكريم والقبلة", appName)
-  }
+    @Test
+    fun useAppContext() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("com.aistudio.smarthelper.kxmpzq", appContext.packageName)
+    }
 }
