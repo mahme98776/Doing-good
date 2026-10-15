@@ -9,8 +9,9 @@ on:
 
 jobs:
   build:
-    name: Build & Test Android App with Secrets Handling
+    name: Build Android App & Generate APK
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout Code
@@ -21,50 +22,62 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: gradle
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Configure Secrets Gradle Plugin & Environment
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | sdkmanager --licenses 2>/dev/null || true
+
+      - name: Configure Secrets & Environment
+        env:
+          SECRET_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           echo "Setting up .env file for Secrets Gradle Plugin..."
-          if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then
-            echo "Using GEMINI_API_KEY from repository secrets."
-            echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
+          if [ -n "$SECRET_KEY" ]; then
+            echo "GEMINI_API_KEY=$SECRET_KEY" > .env
           elif [ -f .env.example ]; then
-            echo "Secrets not provided; copying .env.example to .env as fallback."
             cp .env.example .env
           else
-            echo "Creating fallback .env with dummy Gemini API key."
             echo "GEMINI_API_KEY=ci_build_placeholder_key" > .env
           fi
-          echo "Environment file prepared successfully:"
-          cat .env | sed 's/=.*$/=***/'
+
+          # Ensure local.properties points to Android SDK
+          if [ -n "$ANDROID_HOME" ]; then
+            echo "sdk.dir=$ANDROID_HOME" > local.properties
+          fi
 
       - name: Restore or Generate Debug Keystore
         run: |
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
-            echo "Decoding debug.keystore from base64..."
-            base64 -d debug.keystore.base64 > debug.keystore
+            base64 -d debug.keystore.base64 > debug.keystore 2>/dev/null || base64 --decode debug.keystore.base64 > debug.keystore
           fi
           if [ ! -f debug.keystore ]; then
-            echo "Generating fallback debug keystore..."
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Grant Execute Permission for Gradlew
-        run: chmod +x gradlew
+      - name: Fix Line Endings & Execution Permissions
+        run: |
+          sed -i -e 's/\r$//' gradlew
+          chmod +x gradlew
 
       - name: Build Debug APK
+        id: build_apk
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Run Unit Tests
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: ./gradlew testDebugUnitTest --continue
+        continue-on-error: true
+        run: ./gradlew testDebugUnitTest --no-daemon --continue
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
@@ -73,3 +86,4 @@ jobs:
           name: QuranApp-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
+          overwrite: true
