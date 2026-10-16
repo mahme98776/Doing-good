@@ -14,6 +14,6 @@ class ExampleRobolectricTest {
     @Test
     fun useAppContext() {
         val appContext = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("com.aistudio.smarthelper.kxmpzq", appContext.packageName)
+        assertEquals("com.aistudio.qurankareem.qbmvzt", appContext.packageName)
     }
 }

@@ -7,6 +7,7 @@ import java.util.Date
 import java.util.Locale
 
 object HijriCalendarHelper {
+
   fun getCurrentHijriDateString(): String {
     return try {
       val icuCal = ICUCalendar.getInstance(ULocale("ar-SA@calendar=islamic-umalqura"))
@@ -14,8 +15,10 @@ object HijriCalendarHelper {
       val sdf = SimpleDateFormat("EEEE، d MMMM yyyy هـ", Locale("ar"))
       sdf.calendar = icuCal
       sdf.format(icuCal.time)
-    } catch (e: Exception) {
-      "١٤٤٧ هـ"
+    } catch (_: Exception) {
+      "١٤٤٨ هـ"
     }
   }
+
+  fun getTodayHijriDateString(): String = getCurrentHijriDateString()
 }

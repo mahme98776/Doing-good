@@ -33,6 +33,10 @@ import com.example.ui.theme.*
 fun PrayerTimesScreen(
   prayerState: PrayerState,
   prayerTimesManager: PrayerTimesManager,
+  isAdhanPlaying: Boolean = false,
+  playingPrayerName: String? = null,
+  onPlayAdhan: (String) -> Unit = {},
+  onStopAdhan: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -46,6 +50,7 @@ fun PrayerTimesScreen(
   val cities = listOf(
     Triple("القاهرة، مصر", 30.0444, 31.2357),
     Triple("مكة المكرمة", 21.3891, 39.8579),
+    Triple("المدينة المنورة", 24.5247, 39.5692),
     Triple("الرياض، السعودية", 24.7136, 46.6753),
     Triple("دبي، الإمارات", 25.2048, 55.2708),
     Triple("القدس الشريف", 31.7683, 35.2137),
@@ -56,10 +61,10 @@ fun PrayerTimesScreen(
     modifier = modifier
       .fillMaxSize()
       .padding(horizontal = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp)
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+    contentPadding = PaddingValues(top = 8.dp, bottom = 90.dp)
   ) {
     item {
-      Spacer(modifier = Modifier.height(6.dp))
       // Hero Header Card for Prayer Times
       Surface(
         shape = RoundedCornerShape(20.dp),
@@ -109,24 +114,52 @@ fun PrayerTimesScreen(
           Spacer(modifier = Modifier.height(16.dp))
 
           Text(
-            text = "الصلاة القادمة: ${prayerState.nextPrayerName}",
+            text = "الصلاة القادمة: صلاة ${prayerState.nextPrayerName}",
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.8f)
+            color = Color.White.copy(alpha = 0.85f)
           )
           Spacer(modifier = Modifier.height(4.dp))
           Text(
             text = prayerState.timeRemaining,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
             color = IslamicGold
           )
           Spacer(modifier = Modifier.height(8.dp))
           Text(
-            text = "يتم حساب مواقيت الصلاة بدقة فلكية حسب إحداثيات موقعك الجغرافي",
+            text = "حساب دقيق للأوقات الخمسة حسب إحداثيات موقعك الجغرافي",
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.7f),
             textAlign = TextAlign.Center
           )
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          // Adhan direct button
+          Button(
+            onClick = {
+              if (isAdhanPlaying) onStopAdhan() else onPlayAdhan(prayerState.nextPrayerName)
+            },
+            colors = ButtonDefaults.buttonColors(
+              containerColor = if (isAdhanPlaying) Color(0xFFC62828) else IslamicGold
+            ),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+          ) {
+            Icon(
+              imageVector = if (isAdhanPlaying) Icons.Default.Stop else Icons.Default.VolumeUp,
+              contentDescription = null,
+              tint = if (isAdhanPlaying) Color.White else EmeraldDark,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = if (isAdhanPlaying) "إيقاف الأذان" else "🕌 استمع للأذان كاملاً الآن",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = if (isAdhanPlaying) Color.White else EmeraldDark
+            )
+          }
         }
       }
     }
@@ -160,7 +193,7 @@ fun PrayerTimesScreen(
 
     item {
       Text(
-        text = "مواقيت الصلوات اليومية والإشعارات:",
+        text = "مواقيت الصلوات الخمس وسماع الأذان لكل صلاة:",
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold,
         color = EmeraldPrimary
@@ -168,12 +201,18 @@ fun PrayerTimesScreen(
     }
 
     items(prayerState.prayers) { prayer ->
+      val isThisPrayerAdhanPlaying = isAdhanPlaying && playingPrayerName == prayer.nameArabic
+
       Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
           .fillMaxWidth()
-          .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+          .border(
+            width = if (isThisPrayerAdhanPlaying) 2.dp else 1.dp,
+            color = if (isThisPrayerAdhanPlaying) IslamicGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+            shape = RoundedCornerShape(14.dp)
+          )
       ) {
         Row(
           modifier = Modifier
@@ -182,10 +221,13 @@ fun PrayerTimesScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+          ) {
             Box(
               modifier = Modifier
-                .size(44.dp)
+                .size(46.dp)
                 .clip(CircleShape)
                 .background(if (prayer.nameArabic == prayerState.nextPrayerName) GoldContainer else EmeraldContainer),
               contentAlignment = Alignment.Center
@@ -194,15 +236,16 @@ fun PrayerTimesScreen(
                 imageVector = if (prayer.nameArabic == "الشروق") Icons.Default.WbTwilight else Icons.Default.AccessTime,
                 contentDescription = null,
                 tint = if (prayer.nameArabic == prayerState.nextPrayerName) IslamicGold else EmeraldPrimary,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(24.dp)
               )
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column {
               Text(
-                text = prayer.nameArabic,
+                text = "صلاة ${prayer.nameArabic}",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = if (prayer.nameArabic == prayerState.nextPrayerName) EmeraldDark else MaterialTheme.colorScheme.onSurface
               )
               Text(
                 text = prayer.nameEnglish,
@@ -215,29 +258,40 @@ fun PrayerTimesScreen(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
               text = prayer.timeString,
-              style = MaterialTheme.typography.titleMedium,
+              style = MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
               color = EmeraldPrimary
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+
             if (prayer.nameArabic != "الشروق") {
+              // Hear Adhan button for this specific prayer
+              IconButton(
+                onClick = {
+                  if (isThisPrayerAdhanPlaying) onStopAdhan() else onPlayAdhan(prayer.nameArabic)
+                }
+              ) {
+                Icon(
+                  imageVector = if (isThisPrayerAdhanPlaying) Icons.Default.Stop else Icons.Default.VolumeUp,
+                  contentDescription = "استماع للأذان",
+                  tint = if (isThisPrayerAdhanPlaying) Color(0xFFC62828) else IslamicGold
+                )
+              }
+
+              // Toggle Notification
               IconButton(
                 onClick = { prayerTimesManager.togglePrayerNotification(prayer.nameArabic, !prayer.isNotificationEnabled) }
               ) {
                 Icon(
                   imageVector = if (prayer.isNotificationEnabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
                   contentDescription = "تنبيه الصلاة",
-                  tint = if (prayer.isNotificationEnabled) IslamicGold else MaterialTheme.colorScheme.onSurfaceVariant
+                  tint = if (prayer.isNotificationEnabled) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
               }
             }
           }
         }
       }
-    }
-
-    item {
-      Spacer(modifier = Modifier.height(80.dp))
     }
   }
 }

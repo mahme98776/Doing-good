@@ -1,11 +1,7 @@
 package com.example.data.local
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-
-@Entity(tableName = "surahs")
 data class SurahEntity(
-  @PrimaryKey val number: Int,
+  val number: Int,
   val nameArabic: String,
   val nameEnglish: String,
   val englishTranslation: String,
@@ -15,10 +11,6 @@ data class SurahEntity(
   val openingAyah: String = "" // الآيات الافتتاحية للمعاينة من الخارج
 )
 
-@Entity(
-  tableName = "ayahs",
-  primaryKeys = ["surahNumber", "ayahNumber"]
-)
 data class AyahEntity(
   val surahNumber: Int,
   val ayahNumber: Int,

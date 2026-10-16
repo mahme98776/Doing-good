@@ -28,13 +28,15 @@ import com.example.ai.VoiceAssistantManager
 import com.example.ai.VoiceCommandAction
 
 enum class AppTab(val titleArabic: String) {
+  HOME("الرئيسية"),
   QURAN("المصحف"),
+  PRAYER_TIMES("الصلاة والقبلة"),
+  AI("المساعد الذكي"),
+  MADHAHIB("المذاهب والسنّة"),
   AUDIO("الاستماع"),
   AZKAR("الأذكار"),
-  PRAYER_TIMES("أوقات الصلاة"),
   QIBLA("القبلة"),
-  AI("المساعد الذكي"),
-  SEARCH("البحث والسنّة")
+  SEARCH("البحث والختمة")
 }
 
 enum class SearchCategory(val titleArabic: String) {
@@ -89,6 +91,18 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   val isTtsSpeaking: StateFlow<Boolean> = ttsManager.isSpeaking
   val currentlySpokenText: StateFlow<String?> = ttsManager.currentlySpokenText
 
+  val adhanPlayerManager = com.example.prayer.AdhanPlayerManager(application, ttsManager)
+  val isAdhanPlaying: StateFlow<Boolean> = adhanPlayerManager.isPlayingAdhan
+  val playingAdhanPrayerName: StateFlow<String?> = adhanPlayerManager.playingPrayerName
+
+  fun playAdhan(prayerName: String = "الصلاة") {
+    adhanPlayerManager.playAdhan(prayerName)
+  }
+
+  fun stopAdhan() {
+    adhanPlayerManager.stopAdhan()
+  }
+
   fun toggleAiSpeech(text: String) {
     ttsManager.toggleSpeech(text)
   }
@@ -102,8 +116,8 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     application.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
   }
 
-  // Navigation
-  private val _currentTab = MutableStateFlow(AppTab.QURAN)
+  // Navigation (Starts at Home for seniors and all users)
+  private val _currentTab = MutableStateFlow(AppTab.HOME)
   val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
 
   private val _activeSurah = MutableStateFlow<Surah?>(null)
@@ -585,6 +599,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   override fun onCleared() {
     super.onCleared()
+    adhanPlayerManager.stopAdhan()
     ttsManager.shutdown()
     qiblaManager.stopListening()
     audioManager.release()
