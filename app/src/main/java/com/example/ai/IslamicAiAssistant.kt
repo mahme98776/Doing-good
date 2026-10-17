@@ -48,56 +48,13 @@ object IslamicAiAssistant {
 الأسلوب: عربي فصيح سلس ومهذب وبلهجة مصرية وقورة ومباشرة، مناسب للقراءة وللاستماع الصوتي بدون تعقيد."""
 
   suspend fun askAssistant(userQuestion: String): String = withContext(Dispatchers.IO) {
-    val apiKey = BuildConfig.GEMINI_API_KEY
-    if (apiKey.isNotBlank() && apiKey != "MY_GEMINI_API_KEY") {
-      try {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
-
-        val json = JSONObject().apply {
-          put("contents", JSONArray().apply {
-            put(JSONObject().apply {
-              put("parts", JSONArray().apply {
-                put(JSONObject().put("text", userQuestion))
-              })
-            })
-          })
-          put("systemInstruction", JSONObject().apply {
-            put("parts", JSONArray().apply {
-              put(JSONObject().put("text", SYSTEM_PROMPT))
-            })
-          })
-          put("generationConfig", JSONObject().apply {
-            put("temperature", 0.25)
-            put("maxOutputTokens", 1200)
-          })
-        }
-
-        val requestBody = json.toString().toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
-          .url(url)
-          .post(requestBody)
-          .build()
-
-        val response = client.newCall(request).execute()
-        val responseString = response.body?.string() ?: ""
-
-        if (response.isSuccessful) {
-          val root = JSONObject(responseString)
-          val candidates = root.optJSONArray("candidates")
-          val firstCandidate = candidates?.optJSONObject(0)
-          val content = firstCandidate?.optJSONObject("content")
-          val parts = content?.optJSONArray("parts")
-          val text = parts?.optJSONObject(0)?.optString("text")
-
-          if (!text.isNullOrBlank()) {
-            return@withContext text.trim()
-          }
-        }
-      } catch (_: Exception) {
-        // Fallback to rich authentic Sharia knowledge base
-      }
+    // 1. Try Gemini API with dedicated Sharia System Prompt
+    val onlineAnswer = GeminiApiClient.generateReligiousResponse(userQuestion)
+    if (!onlineAnswer.isNullOrBlank()) {
+      return@withContext onlineAnswer
     }
 
+    // 2. Fallback to comprehensive authentic local Sharia knowledge engine
     getAuthenticOfflineAnswer(userQuestion)
   }
 
