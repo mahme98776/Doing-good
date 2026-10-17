@@ -2,19 +2,20 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -70,10 +71,9 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
   val readingTheme by viewModel.readingTheme.collectAsStateWithLifecycle()
   val selectedTafsirAyah by viewModel.selectedTafsirAyah.collectAsStateWithLifecycle()
   val playerState by viewModel.audioPlayerState.collectAsStateWithLifecycle()
+  val adhanPlayerState by viewModel.adhanPlayerState.collectAsStateWithLifecycle()
   val qiblaState by viewModel.qiblaState.collectAsStateWithLifecycle()
   val prayerState by viewModel.prayerState.collectAsStateWithLifecycle()
-  val isAdhanPlaying by viewModel.isAdhanPlaying.collectAsStateWithLifecycle()
-  val playingAdhanPrayerName by viewModel.playingAdhanPrayerName.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val searchCategory by viewModel.searchCategory.collectAsStateWithLifecycle()
   val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
@@ -85,7 +85,6 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
   val khatmaTargetDays by viewModel.khatmaTargetDays.collectAsStateWithLifecycle()
   val khatmaStartMillis by viewModel.khatmaStartMillis.collectAsStateWithLifecycle()
   val surahProgress by viewModel.surahProgress.collectAsStateWithLifecycle()
-  val surahsFromRoom by viewModel.surahsFromRoom.collectAsStateWithLifecycle()
 
   val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
   val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
@@ -95,21 +94,11 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
   val activeAzkarCategory by viewModel.activeAzkarCategory.collectAsStateWithLifecycle()
   val currentlySpokenText by viewModel.currentlySpokenText.collectAsStateWithLifecycle()
 
-  var prayerAndQiblaSubTab by remember { mutableIntStateOf(0) }
-
-  // Handle Android Back Gesture/Button to return to Home tab
-  BackHandler(enabled = currentTab != AppTab.HOME && activeSurah == null) {
-    viewModel.switchTab(AppTab.HOME)
-  }
-
   // Full Screen Reader Screen if activeSurah is selected
   activeSurah?.let { surah ->
-    val isSurahLoading by viewModel.isSurahLoading.collectAsStateWithLifecycle()
     SurahReaderScreen(
       surah = surah,
       ayahs = activeAyahs,
-      isSurahLoading = isSurahLoading,
-      onRetryLoadSurah = { viewModel.retryLoadSurah(surah) },
       playerState = playerState,
       fontSize = readerFontSize,
       readingTheme = readingTheme,
@@ -148,30 +137,21 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
     topBar = {
       QuranTopBar(
         title = when (currentTab) {
-          AppTab.HOME -> "روضة القرآن والسنّة والمذاهب"
-          AppTab.QURAN -> "المصحف الشريف (١١٤ سورة)"
-          AppTab.PRAYER_TIMES -> "مواقيت الصلاة والأذان والقبلة"
-          AppTab.QIBLA -> "اتجاه القبلة المشرفة"
-          AppTab.AI -> "المساعد الصوتي والذكي"
-          AppTab.MADHAHIB -> "المذاهب الأربعة والسنّة النبوية"
-          AppTab.AZKAR -> "الأذكار وحصن المسلم"
+          AppTab.QURAN -> "القرآن الكريم"
           AppTab.AUDIO -> "التلاوات الصوتية"
+          AppTab.AZKAR -> "الأذكار وحصن المسلم"
+          AppTab.PRAYER_TIMES -> "مواقيت الصلاة"
+          AppTab.QIBLA -> "اتجاه القبلة المشرفة"
+          AppTab.AI -> "المساعد الصوتي الذكي"
           AppTab.SEARCH -> "البحث في القرآن والسنّة"
         },
         subtitle = when (currentTab) {
-          AppTab.HOME -> "الرئيسية الشاملة لكبار السن والجميع"
-          AppTab.QURAN -> "٦٢٣٦ آية برسم عثماني وتجويد ملون"
-          AppTab.PRAYER_TIMES -> "${prayerState.locationName} • الصلاة القادمة: ${prayerState.nextPrayerName}"
           AppTab.QIBLA -> "${qiblaState.currentCityName} • ${qiblaState.distanceToKaabaKm} كم إلى مكة"
-          AppTab.AI -> "مساعدك الإسلامي • تحدث واسأل بصوتك"
-          AppTab.MADHAHIB -> "أبو حنيفة • مالك • الشافعي • أحمد بن حنبل"
           AppTab.AUDIO -> playerState.selectedReciter.nameArabic
           AppTab.AZKAR -> "أذكار الصباح والمساء والسبحة"
+          AppTab.AI -> "مساعدك الصوتي • تحدث بالأمر الصوتي"
           else -> null
         },
-        onNavigationClick = if (currentTab != AppTab.HOME) {
-          { viewModel.switchTab(AppTab.HOME) }
-        } else null,
         actions = {
           IconButton(
             onClick = { viewModel.openMorningEveningAzkar() },
@@ -197,26 +177,10 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
       )
     },
     bottomBar = {
-      // Clean 5-Item Navigation Bar perfectly suited for mobile and seniors
       NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.testTag("main_bottom_nav_bar")
       ) {
-        // 1. الرئيسية
-        NavigationBarItem(
-          selected = currentTab == AppTab.HOME,
-          onClick = { viewModel.switchTab(AppTab.HOME) },
-          icon = { Icon(Icons.Default.Home, contentDescription = "الرئيسية") },
-          label = { Text("الرئيسية", fontWeight = if (currentTab == AppTab.HOME) FontWeight.Bold else FontWeight.Normal) },
-          colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = EmeraldPrimary,
-            selectedTextColor = EmeraldPrimary,
-            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-          ),
-          modifier = Modifier.testTag("nav_tab_home")
-        )
-
-        // 2. المصحف
         NavigationBarItem(
           selected = currentTab == AppTab.QURAN,
           onClick = { viewModel.switchTab(AppTab.QURAN) },
@@ -229,13 +193,35 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
           ),
           modifier = Modifier.testTag("nav_tab_quran")
         )
-
-        // 3. الصلاة والقبلة
         NavigationBarItem(
-          selected = currentTab == AppTab.PRAYER_TIMES || currentTab == AppTab.QIBLA,
+          selected = currentTab == AppTab.AUDIO,
+          onClick = { viewModel.switchTab(AppTab.AUDIO) },
+          icon = { Icon(Icons.Default.Headphones, contentDescription = "الاستماع") },
+          label = { Text("الاستماع", fontWeight = if (currentTab == AppTab.AUDIO) FontWeight.Bold else FontWeight.Normal) },
+          colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = EmeraldPrimary,
+            selectedTextColor = EmeraldPrimary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+          ),
+          modifier = Modifier.testTag("nav_tab_audio")
+        )
+        NavigationBarItem(
+          selected = currentTab == AppTab.AZKAR,
+          onClick = { viewModel.switchTab(AppTab.AZKAR) },
+          icon = { Icon(Icons.Default.VolunteerActivism, contentDescription = "الأذكار") },
+          label = { Text("الأذكار", fontWeight = if (currentTab == AppTab.AZKAR) FontWeight.Bold else FontWeight.Normal) },
+          colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = EmeraldPrimary,
+            selectedTextColor = EmeraldPrimary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+          ),
+          modifier = Modifier.testTag("nav_tab_azkar")
+        )
+        NavigationBarItem(
+          selected = currentTab == AppTab.PRAYER_TIMES,
           onClick = { viewModel.switchTab(AppTab.PRAYER_TIMES) },
-          icon = { Icon(Icons.Default.AccessTime, contentDescription = "الصلاة والقبلة") },
-          label = { Text("الصلاة والقبلة", fontWeight = if (currentTab == AppTab.PRAYER_TIMES || currentTab == AppTab.QIBLA) FontWeight.Bold else FontWeight.Normal) },
+          icon = { Icon(Icons.Default.AccessTime, contentDescription = "أوقات الصلاة") },
+          label = { Text("الصلاة", fontWeight = if (currentTab == AppTab.PRAYER_TIMES) FontWeight.Bold else FontWeight.Normal) },
           colors = NavigationBarItemDefaults.colors(
             selectedIconColor = EmeraldPrimary,
             selectedTextColor = EmeraldPrimary,
@@ -243,8 +229,18 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
           ),
           modifier = Modifier.testTag("nav_tab_prayer")
         )
-
-        // 4. المساعد الذكي
+        NavigationBarItem(
+          selected = currentTab == AppTab.QIBLA,
+          onClick = { viewModel.switchTab(AppTab.QIBLA) },
+          icon = { Icon(Icons.Default.Explore, contentDescription = "القبلة") },
+          label = { Text("القبلة", fontWeight = if (currentTab == AppTab.QIBLA) FontWeight.Bold else FontWeight.Normal) },
+          colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = EmeraldPrimary,
+            selectedTextColor = EmeraldPrimary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+          ),
+          modifier = Modifier.testTag("nav_tab_qibla")
+        )
         NavigationBarItem(
           selected = currentTab == AppTab.AI,
           onClick = { viewModel.switchTab(AppTab.AI) },
@@ -257,19 +253,17 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
           ),
           modifier = Modifier.testTag("nav_tab_ai")
         )
-
-        // 5. المذاهب والسنّة
         NavigationBarItem(
-          selected = currentTab == AppTab.MADHAHIB || currentTab == AppTab.SEARCH,
-          onClick = { viewModel.switchTab(AppTab.MADHAHIB) },
-          icon = { Icon(Icons.Default.Balance, contentDescription = "المذاهب والسنّة") },
-          label = { Text("المذاهب والسنّة", fontWeight = if (currentTab == AppTab.MADHAHIB || currentTab == AppTab.SEARCH) FontWeight.Bold else FontWeight.Normal) },
+          selected = currentTab == AppTab.SEARCH,
+          onClick = { viewModel.switchTab(AppTab.SEARCH) },
+          icon = { Icon(Icons.Default.Search, contentDescription = "البحث والمحفوظات") },
+          label = { Text("البحث", fontWeight = if (currentTab == AppTab.SEARCH) FontWeight.Bold else FontWeight.Normal) },
           colors = NavigationBarItemDefaults.colors(
             selectedIconColor = EmeraldPrimary,
             selectedTextColor = EmeraldPrimary,
             indicatorColor = MaterialTheme.colorScheme.primaryContainer
           ),
-          modifier = Modifier.testTag("nav_tab_madhahib")
+          modifier = Modifier.testTag("nav_tab_search")
         )
       }
     },
@@ -282,31 +276,9 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
     ) {
       // Tab Content
       when (currentTab) {
-        AppTab.HOME -> {
-          HomeDashboardScreen(
-            prayerState = prayerState,
-            qiblaState = qiblaState,
-            lastRead = lastRead,
-            isAdhanPlaying = isAdhanPlaying,
-            onNavigateTab = { viewModel.switchTab(it) },
-            onOpenVoiceAssistant = { viewModel.openVoiceDialog() },
-            onPlayAdhan = { viewModel.playAdhan(prayerState.nextPrayerName) },
-            onStopAdhan = { viewModel.stopAdhan() },
-            onResumeLastRead = { bookmark ->
-              val surah = QuranRepository.surahsList.find { it.number == bookmark.surahNumber }
-                ?: QuranRepository.surahsList[0]
-              viewModel.openSurah(surah)
-            }
-          )
-        }
-
         AppTab.QURAN -> {
           SurahListScreen(
-            surahsFromRoom = surahsFromRoom,
             onSelectSurah = { viewModel.openSurah(it) },
-            onPlaySurah = { surah ->
-              viewModel.audioManager.playAyah(surah.number, 1, surah.nameArabic, surah.totalVerses)
-            },
             lastRead = lastRead,
             onResumeLastRead = { bookmark ->
               val surah = QuranRepository.surahsList.find { it.number == bookmark.surahNumber }
@@ -322,68 +294,30 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
             onOpenAudioPlayer = { viewModel.switchTab(AppTab.AUDIO) }
           )
         }
-
-        AppTab.PRAYER_TIMES -> {
-          Column(modifier = Modifier.fillMaxSize()) {
-            TabRow(
-              selectedTabIndex = prayerAndQiblaSubTab,
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-              contentColor = EmeraldPrimary,
-              modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(12.dp))
-            ) {
-              Tab(
-                selected = prayerAndQiblaSubTab == 0,
-                onClick = { prayerAndQiblaSubTab = 0 },
-                text = {
-                  Text(
-                    "مواقيت الصلاة والأذان 🕌",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (prayerAndQiblaSubTab == 0) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                  )
-                }
-              )
-              Tab(
-                selected = prayerAndQiblaSubTab == 1,
-                onClick = { prayerAndQiblaSubTab = 1 },
-                text = {
-                  Text(
-                    "بوصلة القبلة 🧭",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (prayerAndQiblaSubTab == 1) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                  )
-                }
-              )
-            }
-
-            if (prayerAndQiblaSubTab == 0) {
-              PrayerTimesScreen(
-                prayerState = prayerState,
-                prayerTimesManager = viewModel.prayerTimesManager,
-                isAdhanPlaying = isAdhanPlaying,
-                playingPrayerName = playingAdhanPrayerName,
-                onPlayAdhan = { viewModel.playAdhan(it) },
-                onStopAdhan = { viewModel.stopAdhan() }
-              )
-            } else {
-              QiblaScreen(
-                qiblaState = qiblaState,
-                qiblaManager = viewModel.qiblaManager
-              )
-            }
-          }
+        AppTab.AUDIO -> {
+          AudioScreen(
+            playerState = playerState,
+            audioManager = viewModel.audioManager,
+            onOpenSurahReader = { viewModel.openSurah(it) }
+          )
         }
-
+        AppTab.AZKAR -> {
+          AzkarScreen(azkarManager = viewModel.azkarManager)
+        }
+        AppTab.PRAYER_TIMES -> {
+          PrayerTimesScreen(
+            prayerState = prayerState,
+            prayerTimesManager = viewModel.prayerTimesManager,
+            adhanPlayerManager = viewModel.adhanPlayerManager,
+            adhanPlayerState = adhanPlayerState
+          )
+        }
         AppTab.QIBLA -> {
           QiblaScreen(
             qiblaState = qiblaState,
             qiblaManager = viewModel.qiblaManager
           )
         }
-
         AppTab.AI -> {
           IslamicAiScreen(
             messages = aiMessages,
@@ -394,26 +328,6 @@ fun QuranAppRoot(viewModel: QuranViewModel) {
             currentlySpokenText = currentlySpokenText
           )
         }
-
-        AppTab.MADHAHIB -> {
-          MadhahibAndSunnahScreen(
-            onSpeakText = { viewModel.toggleAiSpeech(it) },
-            currentlySpokenText = currentlySpokenText
-          )
-        }
-
-        AppTab.AUDIO -> {
-          AudioScreen(
-            playerState = playerState,
-            audioManager = viewModel.audioManager,
-            onOpenSurahReader = { viewModel.openSurah(it) }
-          )
-        }
-
-        AppTab.AZKAR -> {
-          AzkarScreen(azkarManager = viewModel.azkarManager)
-        }
-
         AppTab.SEARCH -> {
           SearchAndStoriesScreen(
             searchQuery = searchQuery,

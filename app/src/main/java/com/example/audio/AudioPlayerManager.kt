@@ -2,9 +2,11 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.wifi.WifiManager
 import android.os.PowerManager
+import com.example.R
 import com.example.data.QuranRepository
 import com.example.model.Reciter
 import kotlinx.coroutines.CoroutineScope
@@ -56,9 +58,10 @@ class AudioPlayerManager(private val context: Context) {
 
   fun playAyah(surahNumber: Int, ayahNumber: Int, surahName: String, totalVerses: Int) {
     val reciter = _playerState.value.selectedReciter
-    val audioUrl = QuranRepository.getAudioUrl(reciter.serverFolder, surahNumber, ayahNumber)
+    val primaryAudioUrl = QuranRepository.getAudioUrl(reciter.serverFolder, surahNumber, ayahNumber)
 
     stopInternal()
+    ensureAudibleVolume()
 
     _playerState.value = _playerState.value.copy(
       isPlaying = false,
@@ -72,6 +75,8 @@ class AudioPlayerManager(private val context: Context) {
 
     try {
       acquireLocks()
+
+      // For Surah 1 Ayah 1, if offline fallback is available and needed, we can also use R.raw
       val mp = MediaPlayer().apply {
         setAudioAttributes(
           AudioAttributes.Builder()
@@ -80,7 +85,7 @@ class AudioPlayerManager(private val context: Context) {
             .build()
         )
         setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-        setDataSource(audioUrl)
+        setDataSource(primaryAudioUrl)
         setOnPreparedListener { player ->
           _playerState.value = _playerState.value.copy(
             isPlaying = true,
@@ -95,12 +100,18 @@ class AudioPlayerManager(private val context: Context) {
           handleAyahComplete()
         }
         setOnErrorListener { _, what, extra ->
+          // Attempt offline fallback if Surah 1 Ayah 1
+          if (surahNumber == 1 && ayahNumber == 1) {
+            tryFallbackLocalRaw(surahName, ayahNumber, reciter.nameArabic)
+            return@setOnErrorListener true
+          }
+
           releaseLocks()
           QuranAudioService.stop(context)
           _playerState.value = _playerState.value.copy(
             isPlaying = false,
             isBuffering = false,
-            errorMessage = "تعذر تشغيل التلاوة (يرجى التحقق من الاتصال بالإنترنت)"
+            errorMessage = "تعذر تشغيل التلاوة. يرجى التأكد من الاتصال بالإنترنت."
           )
           true
         }
@@ -108,14 +119,43 @@ class AudioPlayerManager(private val context: Context) {
       }
       mediaPlayer = mp
     } catch (e: Exception) {
-      releaseLocks()
-      QuranAudioService.stop(context)
-      _playerState.value = _playerState.value.copy(
-        isPlaying = false,
-        isBuffering = false,
-        errorMessage = "خطأ في تهيئة المشغل: ${e.localizedMessage}"
-      )
+      if (surahNumber == 1 && ayahNumber == 1) {
+        tryFallbackLocalRaw(surahName, ayahNumber, reciter.nameArabic)
+      } else {
+        releaseLocks()
+        QuranAudioService.stop(context)
+        _playerState.value = _playerState.value.copy(
+          isPlaying = false,
+          isBuffering = false,
+          errorMessage = "خطأ في تهيئة المشغل: ${e.localizedMessage}"
+        )
+      }
     }
+  }
+
+  private fun tryFallbackLocalRaw(surahName: String, ayahNumber: Int, reciterName: String) {
+    try {
+      val localMp = MediaPlayer.create(context, R.raw.ayah_fatihah_1).apply {
+        setAudioAttributes(
+          AudioAttributes.Builder()
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .build()
+        )
+      }
+      mediaPlayer = localMp
+      _playerState.value = _playerState.value.copy(
+        isPlaying = true,
+        isBuffering = false,
+        durationMs = localMp.duration
+      )
+      localMp.setOnCompletionListener {
+        handleAyahComplete()
+      }
+      localMp.start()
+      startProgressTracking()
+      QuranAudioService.start(context, surahName, ayahNumber, reciterName)
+    } catch (_: Exception) {}
   }
 
   private fun handleAyahComplete() {
@@ -132,14 +172,26 @@ class AudioPlayerManager(private val context: Context) {
   }
 
   fun togglePlayPause() {
-    val mp = mediaPlayer ?: return
+    val mp = mediaPlayer
     val current = _playerState.value
+
+    if (mp == null) {
+      playAyah(
+        current.currentSurahNumber,
+        current.currentAyahNumber,
+        current.currentSurahName,
+        current.totalVersesInSurah
+      )
+      return
+    }
+
     if (mp.isPlaying) {
       mp.pause()
       releaseLocks()
       QuranAudioService.stop(context)
       _playerState.value = current.copy(isPlaying = false)
     } else {
+      ensureAudibleVolume()
       acquireLocks()
       mp.start()
       QuranAudioService.start(context, current.currentSurahName, current.currentAyahNumber, current.selectedReciter.nameArabic)
@@ -172,6 +224,19 @@ class AudioPlayerManager(private val context: Context) {
     releaseLocks()
     QuranAudioService.stop(context)
     _playerState.value = _playerState.value.copy(isPlaying = false, isBuffering = false, currentPositionMs = 0)
+  }
+
+  private fun ensureAudibleVolume() {
+    try {
+      val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      audioManager?.let { am ->
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (curVol < (maxVol * 0.4f)) {
+          am.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.85f).toInt(), 0)
+        }
+      }
+    } catch (_: Exception) {}
   }
 
   private fun acquireLocks() {

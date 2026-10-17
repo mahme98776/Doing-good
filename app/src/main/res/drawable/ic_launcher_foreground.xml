@@ -1,47 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Friendly Robot/Star mascot icon for students -->
-    <!-- Head -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,42 C34,32 42,24 54,24 C66,24 74,32 74,42 L74,62 C74,72 66,80 54,80 C42,80 34,72 34,62 Z" />
-    <!-- Antenna -->
-    <path
-        android:fillColor="#FFD166"
-        android:pathData="M52,14 L56,14 L56,24 L52,24 Z" />
-    <path
-        android:fillColor="#FFD166"
-        android:pathData="M54,14 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
-    <!-- Eyes -->
-    <path
-        android:fillColor="#4F46E5"
-        android:pathData="M44,44 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
-    <path
-        android:fillColor="#4F46E5"
-        android:pathData="M64,44 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
-    <!-- Smile -->
-    <path
-        android:strokeColor="#4F46E5"
-        android:strokeWidth="3"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M46,56 Q54,64 62,56" />
-    <!-- Cheeks -->
-    <path
-        android:fillColor="#FF85A1"
-        android:pathData="M39,52 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
-    <path
-        android:fillColor="#FF85A1"
-        android:pathData="M69,52 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
-    <!-- Ears -->
-    <path
-        android:fillColor="#FFD166"
-        android:pathData="M30,48 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path
-        android:fillColor="#FFD166"
-        android:pathData="M78,48 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-</vector>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="68dp"
+        android:height="68dp"
+        android:drawable="@drawable/ic_islamic_launcher_square"
+        android:gravity="center" />
+</layer-list>

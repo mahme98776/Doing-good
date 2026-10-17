@@ -28,15 +28,13 @@ import com.example.ai.VoiceAssistantManager
 import com.example.ai.VoiceCommandAction
 
 enum class AppTab(val titleArabic: String) {
-  HOME("الرئيسية"),
   QURAN("المصحف"),
-  PRAYER_TIMES("الصلاة والقبلة"),
-  AI("المساعد الذكي"),
-  MADHAHIB("المذاهب والسنّة"),
   AUDIO("الاستماع"),
   AZKAR("الأذكار"),
+  PRAYER_TIMES("أوقات الصلاة"),
   QIBLA("القبلة"),
-  SEARCH("البحث والختمة")
+  AI("المساعد الذكي"),
+  SEARCH("البحث والسنّة")
 }
 
 enum class SearchCategory(val titleArabic: String) {
@@ -58,15 +56,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val prefs: SharedPreferences =
     application.getSharedPreferences("quran_app_prefs", Context.MODE_PRIVATE)
 
-  val quranDao = com.example.data.local.QuranDatabase.getDatabase(application).quranDao()
-  val surahsFromRoom: StateFlow<List<com.example.data.local.SurahEntity>> =
-    quranDao.getAllSurahsFlow().stateIn(
-      scope = viewModelScope,
-      started = SharingStarted.WhileSubscribed(5000),
-      initialValue = emptyList()
-    )
-
   val audioManager = AudioPlayerManager(application)
+  val adhanPlayerManager = com.example.audio.AdhanPlayerManager(application)
+  val adhanPlayerState = adhanPlayerManager.state
   val qiblaManager = QiblaManager(application)
   val prayerTimesManager = com.example.prayer.PrayerTimesManager(application)
   val prayerState = prayerTimesManager.prayerState
@@ -91,18 +83,6 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   val isTtsSpeaking: StateFlow<Boolean> = ttsManager.isSpeaking
   val currentlySpokenText: StateFlow<String?> = ttsManager.currentlySpokenText
 
-  val adhanPlayerManager = com.example.prayer.AdhanPlayerManager(application, ttsManager)
-  val isAdhanPlaying: StateFlow<Boolean> = adhanPlayerManager.isPlayingAdhan
-  val playingAdhanPrayerName: StateFlow<String?> = adhanPlayerManager.playingPrayerName
-
-  fun playAdhan(prayerName: String = "الصلاة") {
-    adhanPlayerManager.playAdhan(prayerName)
-  }
-
-  fun stopAdhan() {
-    adhanPlayerManager.stopAdhan()
-  }
-
   fun toggleAiSpeech(text: String) {
     ttsManager.toggleSpeech(text)
   }
@@ -116,8 +96,8 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     application.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
   }
 
-  // Navigation (Starts at Home for seniors and all users)
-  private val _currentTab = MutableStateFlow(AppTab.HOME)
+  // Navigation
+  private val _currentTab = MutableStateFlow(AppTab.QURAN)
   val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
 
   private val _activeSurah = MutableStateFlow<Surah?>(null)
@@ -292,13 +272,6 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   init {
     qiblaManager.startListening()
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-      try {
-        if (quranDao.getSurahsCount() < 114) {
-          quranDao.insertSurahs(com.example.data.local.QuranSurahMetadata.allSurahEntities)
-        }
-      } catch (e: Exception) {
-        e.printStackTrace()
-      }
       QuranRepository.ensureAllSurahsLoaded(getApplication())
     }
   }
@@ -312,37 +285,27 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   fun openSurah(surah: Surah) {
     _activeSurah.value = surah
-    QuranRepository.ensureAllSurahsLoaded(getApplication())
-    val fullAyahs = QuranRepository.getVersesForSurah(surah.number, getApplication())
-    _activeAyahs.value = fullAyahs
-
-    if (fullAyahs.isEmpty()) {
-      _isSurahLoading.value = true
-    } else {
-      _isSurahLoading.value = false
-    }
+    _isSurahLoading.value = true
 
     viewModelScope.launch {
-      if (fullAyahs.isEmpty() || fullAyahs.size < surah.totalVerses) {
-        val complete = QuranRepository.fetchCompleteSurahOnline(getApplication(), surah.number)
-        if (complete != null && complete.isNotEmpty()) {
-          _activeAyahs.value = complete
-        }
+      val fullAyahs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        QuranRepository.getVersesForSurah(surah.number, getApplication())
       }
+      _activeAyahs.value = fullAyahs
       _isSurahLoading.value = false
-    }
 
-    if (fullAyahs.isNotEmpty()) {
-      val savedAyah = getSurahLastReadAyah(surah.number)
-      val effectiveAyah = savedAyah.coerceIn(1, fullAyahs.size)
-      val ayahText = fullAyahs.getOrNull(effectiveAyah - 1)?.textArabic ?: fullAyahs.first().textArabic
-      saveLastRead(Bookmark(
-        id = "${surah.number}_$effectiveAyah",
-        surahNumber = surah.number,
-        ayahNumber = effectiveAyah,
-        surahName = surah.nameArabic,
-        ayahText = ayahText
-      ))
+      if (fullAyahs.isNotEmpty()) {
+        val savedAyah = getSurahLastReadAyah(surah.number)
+        val effectiveAyah = savedAyah.coerceIn(1, fullAyahs.size)
+        val ayahText = fullAyahs.getOrNull(effectiveAyah - 1)?.textArabic ?: fullAyahs.first().textArabic
+        saveLastRead(Bookmark(
+          id = "${surah.number}_$effectiveAyah",
+          surahNumber = surah.number,
+          ayahNumber = effectiveAyah,
+          surahName = surah.nameArabic,
+          ayahText = ayahText
+        ))
+      }
     }
   }
 
@@ -481,15 +444,24 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  private var searchJob: kotlinx.coroutines.Job? = null
+
   // Search Engine
   fun updateSearchQuery(query: String) {
     _searchQuery.value = query
-    performSearch(query, _searchCategory.value)
+    searchJob?.cancel()
+    searchJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+      kotlinx.coroutines.delay(180L)
+      performSearch(query, _searchCategory.value)
+    }
   }
 
   fun setSearchCategory(category: SearchCategory) {
     _searchCategory.value = category
-    performSearch(_searchQuery.value, category)
+    searchJob?.cancel()
+    searchJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+      performSearch(_searchQuery.value, category)
+    }
   }
 
   private fun performSearch(query: String, category: SearchCategory) {
@@ -505,7 +477,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     val matchedAyahs = mutableListOf<Pair<Surah, Ayah>>()
     if (category == SearchCategory.ALL || category == SearchCategory.QURAN) {
       for (surah in QuranRepository.surahsList) {
-        val ayahs = QuranRepository.getVersesForSurah(surah.number, getApplication())
+        val ayahs = QuranRepository.getVersesForSurah(surah.number)
         for (ayah in ayahs) {
           if (normalizeArabic(ayah.textArabic).contains(normalizedQuery) ||
               normalizeArabic(ayah.textSimple).contains(normalizedQuery) ||
@@ -599,9 +571,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   override fun onCleared() {
     super.onCleared()
-    adhanPlayerManager.stopAdhan()
     ttsManager.shutdown()
     qiblaManager.stopListening()
     audioManager.release()
+    adhanPlayerManager.release()
   }
 }

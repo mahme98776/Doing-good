@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,6 +70,7 @@ fun SurahReaderScreen(
   var showSettingsDialog by remember { mutableStateOf(false) }
   var showReciterDialog by remember { mutableStateOf(false) }
   var shareCardAyah by remember { mutableStateOf<Ayah?>(null) }
+  var selectedAyahForInteraction by remember { mutableStateOf<Ayah?>(null) }
   val listState = rememberLazyListState()
 
   val PAGE_SIZE = 20
@@ -321,6 +323,35 @@ fun SurahReaderScreen(
           }
         }
 
+        // Interactive Quran Banner
+        item {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = EmeraldContainer.copy(alpha = 0.5f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = EmeraldPrimary,
+                modifier = Modifier.size(20.dp)
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = "المصحف التفاعلي: المس أي آية لتحديدها وعرض تفسيرها المباشر من أمهات التفاسير بالذكاء الاصطناعي.",
+                style = MaterialTheme.typography.bodySmall,
+                color = textColor,
+                fontWeight = FontWeight.Medium
+              )
+            }
+          }
+        }
+
         // Ayahs List (either all or paged)
         items(displayedAyahs, key = { "${it.surahNumber}_${it.ayahNumber}" }) { ayah ->
           val isCurrentlyPlaying = playerState.isPlaying &&
@@ -328,15 +359,22 @@ fun SurahReaderScreen(
               playerState.currentAyahNumber == ayah.ayahNumber
 
           val isMarked = isBookmarked(ayah.surahNumber, ayah.ayahNumber)
+          val isSelected = selectedAyahForInteraction?.ayahNumber == ayah.ayahNumber &&
+              selectedAyahForInteraction?.surahNumber == ayah.surahNumber
 
           AyahReaderCard(
             ayah = ayah,
+            surahName = surah.nameArabic,
             fontSize = fontSize,
             isCurrentlyPlaying = isCurrentlyPlaying,
+            isSelected = isSelected,
             isBookmarked = isMarked,
             surfaceColor = surfaceColor,
             textColor = textColor,
             isTajweedColorEnabled = isTajweedColorEnabled,
+            onSelectAyah = {
+              selectedAyahForInteraction = if (isSelected) null else ayah
+            },
             onPlayAudio = { onPlayAyah(ayah) },
             onShowTafsir = { onShowTafsir(ayah) },
             onToggleBookmark = { onToggleBookmark(ayah) },
@@ -607,12 +645,15 @@ fun SurahOrnamentHeader(
 @Composable
 fun AyahReaderCard(
   ayah: Ayah,
+  surahName: String = "",
   fontSize: Float,
   isCurrentlyPlaying: Boolean,
+  isSelected: Boolean = false,
   isBookmarked: Boolean,
   surfaceColor: Color,
   textColor: Color,
   isTajweedColorEnabled: Boolean = false,
+  onSelectAyah: () -> Unit = {},
   onPlayAudio: () -> Unit,
   onShowTafsir: () -> Unit,
   onToggleBookmark: () -> Unit,
@@ -620,21 +661,36 @@ fun AyahReaderCard(
   onCopy: () -> Unit
 ) {
   val cardBg by animateColorAsState(
-    targetValue = if (isCurrentlyPlaying) IslamicGold.copy(alpha = 0.18f) else surfaceColor,
+    targetValue = when {
+      isCurrentlyPlaying -> IslamicGold.copy(alpha = 0.18f)
+      isSelected -> EmeraldPrimary.copy(alpha = 0.12f)
+      else -> surfaceColor
+    },
     label = "card_color"
+  )
+
+  val borderColor by animateColorAsState(
+    targetValue = when {
+      isCurrentlyPlaying -> IslamicGold
+      isSelected -> EmeraldPrimary
+      else -> ParchmentBorder.copy(alpha = 0.4f)
+    },
+    label = "card_border"
   )
 
   Surface(
     shape = RoundedCornerShape(14.dp),
     color = cardBg,
-    tonalElevation = if (isCurrentlyPlaying) 4.dp else 1.dp,
+    tonalElevation = if (isCurrentlyPlaying || isSelected) 4.dp else 1.dp,
     modifier = Modifier
       .fillMaxWidth()
       .border(
-        width = if (isCurrentlyPlaying) 2.dp else 1.dp,
-        color = if (isCurrentlyPlaying) IslamicGold else ParchmentBorder.copy(alpha = 0.4f),
+        width = if (isCurrentlyPlaying || isSelected) 2.dp else 1.dp,
+        color = borderColor,
         shape = RoundedCornerShape(14.dp)
       )
+      .clip(RoundedCornerShape(14.dp))
+      .clickable { onSelectAyah() }
       .testTag("ayah_${ayah.ayahNumber}")
   ) {
     Column(
@@ -648,38 +704,66 @@ fun AyahReaderCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        // Ayah badge
-        Box(
-          modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(if (isCurrentlyPlaying) IslamicGold else EmeraldContainer),
-          contentAlignment = Alignment.Center
-        ) {
-          Text(
-            text = "${ayah.ayahNumber}",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (isCurrentlyPlaying) Color.White else EmeraldPrimary
-          )
+        // Ayah badge + selected indicator
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier = Modifier
+              .size(32.dp)
+              .clip(CircleShape)
+              .background(
+                when {
+                  isCurrentlyPlaying -> IslamicGold
+                  isSelected -> EmeraldPrimary
+                  else -> EmeraldContainer
+                }
+              ),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = "${ayah.ayahNumber}",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = if (isCurrentlyPlaying || isSelected) Color.White else EmeraldPrimary
+            )
+          }
+
+          if (isSelected) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = EmeraldContainer
+            ) {
+              Text(
+                text = "آية محددة",
+                style = MaterialTheme.typography.labelSmall,
+                color = EmeraldPrimary,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+              )
+            }
+          }
         }
 
-        // Action icons: Listen, Tafsir, Bookmark, Share, Copy
+        // Action icons: Direct AI Tafsir, Listen, Bookmark, Share
         Row(verticalAlignment = Alignment.CenterVertically) {
-          // Tafsir Button
+          // Direct AI Tafsir Button
           FilledTonalButton(
             onClick = onShowTafsir,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
             shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(
+              containerColor = if (isSelected) EmeraldPrimary else EmeraldContainer,
+              contentColor = if (isSelected) Color.White else EmeraldPrimary
+            ),
             modifier = Modifier.testTag("tafsir_button_${ayah.ayahNumber}")
           ) {
             Icon(
-              imageVector = Icons.Default.MenuBook,
-              contentDescription = "التفسير",
-              modifier = Modifier.size(16.dp)
+              imageVector = Icons.Default.AutoAwesome,
+              contentDescription = "التفسير المباشر بالذكاء الاصطناعي",
+              modifier = Modifier.size(15.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Text("تفسير", style = MaterialTheme.typography.labelSmall)
+            Text("تفسير ذكي 🤖", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
           }
 
           Spacer(modifier = Modifier.width(4.dp))
@@ -741,6 +825,44 @@ fun AyahReaderCard(
         fontWeight = FontWeight.Medium,
         modifier = Modifier.fillMaxWidth()
       )
+
+      // Interactive Action Panel when Selected
+      AnimatedVisibility(visible = isSelected) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+        ) {
+          Divider(color = EmeraldPrimary.copy(alpha = 0.3f), thickness = 1.dp)
+          Spacer(modifier = Modifier.height(8.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Button(
+              onClick = onShowTafsir,
+              colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("عرض التفسير المباشر بالذكاء الاصطناعي", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            OutlinedButton(
+              onClick = onCopy,
+              shape = RoundedCornerShape(10.dp)
+            ) {
+              Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("نسخ", fontSize = 12.sp)
+            }
+          }
+        }
+      }
     }
   }
 }

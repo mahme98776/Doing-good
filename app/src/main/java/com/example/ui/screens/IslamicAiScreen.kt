@@ -47,10 +47,10 @@ fun IslamicAiScreen(
   val clipboardManager = LocalClipboardManager.current
 
   val suggestedPrompts = listOf(
+    "حكم الشك في الصلاة وسجود السهو",
+    "نواقض الوضوء المتفق عليها والمختلف فيها",
+    "حكم قراءة الفاتحة خلف الإمام عند المذاهب الأربعة",
     "أحكام النون الساكنة والتنوين بالتفصيل",
-    "كيفية الوضوء الصحيح خطوة بخطوة",
-    "قصة نبي الله يوسف والعبر منها",
-    "فضل سورة الكهف وسورة الملك",
     "مراتب وأحكام القلقلة في التجويد"
   )
 
@@ -98,13 +98,13 @@ fun IslamicAiScreen(
 
         Column {
           Text(
-            text = "المساعد الإسلامي الذكي (خطيب المنبر)",
+            text = "المساعد الإسلامي والفتاوى الشرعية",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = Color.White
           )
           Text(
-            text = "إجابات موثوقة في أحكام التجويد، التفسير، وقصص الأنبياء",
+            text = "استخراج الفتوى والتشريع الإسلامي بالدليل أولاً من القرآن وصحيح السنّة",
             style = MaterialTheme.typography.bodySmall,
             color = IslamicGold
           )
@@ -302,7 +302,7 @@ fun IslamicAiScreen(
       OutlinedTextField(
         value = inputText,
         onValueChange = { inputText = it },
-        placeholder = { Text("اسأل بالمايك أو اكتب سؤالك هنا...") },
+        placeholder = { Text("اكتب سؤالك الشرعي أو التجويدي هنا...") },
         modifier = Modifier
           .weight(1f)
           .testTag("ai_input_text_field"),

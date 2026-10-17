@@ -1,6 +1,8 @@
 package com.example.audio
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -8,10 +10,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
-class IslamicTtsManager(context: Context) : TextToSpeech.OnInitListener {
+class IslamicTtsManager(private val context: Context) : TextToSpeech.OnInitListener {
 
   private var tts: TextToSpeech? = null
   private var isInitialized = false
+  private var toneGenerator: ToneGenerator? = null
 
   private val _isSpeaking = MutableStateFlow(false)
   val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -20,6 +23,9 @@ class IslamicTtsManager(context: Context) : TextToSpeech.OnInitListener {
   val currentlySpokenText: StateFlow<String?> = _currentlySpokenText.asStateFlow()
 
   init {
+    try {
+      toneGenerator = ToneGenerator(AudioManager.STREAM_MUSIC, 90)
+    } catch (_: Exception) {}
     tts = TextToSpeech(context.applicationContext, this)
   }
 
@@ -32,7 +38,6 @@ class IslamicTtsManager(context: Context) : TextToSpeech.OnInitListener {
         tts?.setSpeechRate(0.92f)
         tts?.setPitch(1.0f)
       } else {
-        // Fallback to default locale if Arabic is not available
         tts?.language = Locale.getDefault()
         isInitialized = true
       }
@@ -56,18 +61,41 @@ class IslamicTtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
   }
 
-  fun speak(text: String) {
-    if (!isInitialized || text.isBlank()) return
+  fun playChime() {
+    try {
+      ensureAudibleVolume()
+      toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP2, 200)
+    } catch (_: Exception) {}
+  }
 
-    // Stop current speech if any
+  fun speak(text: String) {
+    if (text.isBlank()) return
+
+    ensureAudibleVolume()
+    playChime()
+
+    if (!isInitialized) return
+
     stop()
 
-    // Clean markdown and non-phonetic characters for smooth Arabic recitation
     val cleanedText = cleanForSpeech(text)
     _currentlySpokenText.value = text
     _isSpeaking.value = true
 
     tts?.speak(cleanedText, TextToSpeech.QUEUE_FLUSH, null, "ISLAMIC_AI_${System.currentTimeMillis()}")
+  }
+
+  private fun ensureAudibleVolume() {
+    try {
+      val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      audioManager?.let { am ->
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (curVol < (maxVol * 0.4f)) {
+          am.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.85f).toInt(), 0)
+        }
+      }
+    } catch (_: Exception) {}
   }
 
   fun stop() {
@@ -86,6 +114,10 @@ class IslamicTtsManager(context: Context) : TextToSpeech.OnInitListener {
 
   fun shutdown() {
     stop()
+    try {
+      toneGenerator?.release()
+      toneGenerator = null
+    } catch (_: Exception) {}
     tts?.shutdown()
     tts = null
   }

@@ -78,5 +78,26 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
 
     val notifId = if (isPreAlert) prayerName.hashCode() + 5000 else prayerName.hashCode()
     notificationManager.notify(notifId, notification)
+
+    if (!isPreAlert) {
+      try {
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val wakeLock = powerManager?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "PrayerAlarm:AdhanWakeLock")
+        wakeLock?.acquire(3 * 60 * 1000L)
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val maxVol = audioManager?.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM) ?: 10
+        audioManager?.setStreamVolume(android.media.AudioManager.STREAM_ALARM, (maxVol * 0.9f).toInt(), 0)
+
+        val mp = android.media.MediaPlayer.create(context, com.example.R.raw.adhan_makkah)
+        mp?.start()
+        mp?.setOnCompletionListener {
+          try {
+            if (wakeLock?.isHeld == true) wakeLock.release()
+          } catch (_: Exception) {}
+          it.release()
+        }
+      } catch (_: Exception) {}
+    }
   }
 }

@@ -1,16 +1,11 @@
 package com.example.prayer
 
-import android.Manifest
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.location.Geocoder
-import android.location.Location
-import androidx.core.content.ContextCompat
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationServices
+import com.example.location.LocationService
+import com.example.location.UserLocation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,9 +17,26 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Calendar
-import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.*
+
+enum class CalculationMethod(
+  val titleArabic: String,
+  val fajrAngle: Double,
+  val ishaAngle: Double,
+  val ishaMinutesAfterMaghrib: Int? = null
+) {
+  EGYPTIAN("الهيئة المصرية العامة للمساحة", 19.5, 17.5),
+  UMM_AL_QURA("أم القرى (مكة المكرمة)", 18.5, 0.0, ishaMinutesAfterMaghrib = 90),
+  MUSLIM_WORLD_LEAGUE("رابطة العالم الإسلامي", 18.0, 17.0),
+  ISNA("الجمعية الإسلامية لأمريكا الشمالية", 15.0, 15.0),
+  KARACHI("جامعة العلوم الإسلامية بكراتشي", 18.0, 18.0)
+}
+
+enum class JuristicMethod(val titleArabic: String, val shadowFactor: Double) {
+  STANDARD("الجمهور (الشافعي، المالكي، الحنبلي)", 1.0),
+  HANAFI("المذهب الحنفي", 2.0)
+}
 
 data class PrayerTimeItem(
   val nameArabic: String,
@@ -36,57 +48,91 @@ data class PrayerTimeItem(
 )
 
 data class PrayerState(
-  val locationName: String = "القاهرة، مصر",
+  val locationName: String = "القاهرة، مصر (افتراضي)",
   val latitude: Double = 30.0444,
   val longitude: Double = 31.2357,
   val prayers: List<PrayerTimeItem> = emptyList(),
   val nextPrayerName: String = "الفجر",
   val timeRemaining: String = "00:00:00",
-  val isLocationLoading: Boolean = false
+  val isLocationLoading: Boolean = false,
+  val calculationMethod: CalculationMethod = CalculationMethod.EGYPTIAN,
+  val juristicMethod: JuristicMethod = JuristicMethod.STANDARD,
+  val accuracyMeters: Float = 0f
 )
 
 class PrayerTimesManager(private val context: Context) {
-  private val fusedLocationClient: FusedLocationProviderClient =
-    LocationServices.getFusedLocationProviderClient(context)
 
+  val locationService = LocationService(context)
   private val prefs = context.getSharedPreferences("prayer_prefs", Context.MODE_PRIVATE)
 
   private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
   private var tickerJob: Job? = null
 
-  private val _prayerState = MutableStateFlow(PrayerState())
+  private val _prayerState = MutableStateFlow(
+    PrayerState(
+      calculationMethod = CalculationMethod.entries.getOrElse(prefs.getInt("calc_method", 0)) { CalculationMethod.EGYPTIAN },
+      juristicMethod = JuristicMethod.entries.getOrElse(prefs.getInt("juristic_method", 0)) { JuristicMethod.STANDARD }
+    )
+  )
   val prayerState: StateFlow<PrayerState> = _prayerState.asStateFlow()
 
   init {
-    calculatePrayersForLocation(30.0444, 31.2357, "القاهرة، مصر (افتراضي)")
-    fetchCurrentLocation()
+    // Initial calculation with default coordinates
+    val savedLat = prefs.getFloat("last_lat", 30.0444f).toDouble()
+    val savedLon = prefs.getFloat("last_lon", 31.2357f).toDouble()
+    val savedName = prefs.getString("last_city", "القاهرة، مصر (افتراضي)") ?: "القاهرة، مصر"
+
+    calculatePrayersForLocation(savedLat, savedLon, savedName)
+
+    // Request fresh GPS location if permission is granted
+    if (locationService.hasLocationPermission()) {
+      fetchCurrentLocation()
+    }
+
     startCountdownTicker()
   }
 
   fun fetchCurrentLocation() {
-    if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-      return
-    }
     _prayerState.value = _prayerState.value.copy(isLocationLoading = true)
-    try {
-      fusedLocationClient.lastLocation.addOnSuccessListener { location: Location? ->
-        if (location != null) {
-          val cityName = resolveCityName(location.latitude, location.longitude)
-          calculatePrayersForLocation(location.latitude, location.longitude, cityName)
-        } else {
-          _prayerState.value = _prayerState.value.copy(isLocationLoading = false)
-        }
-      }.addOnFailureListener {
-        _prayerState.value = _prayerState.value.copy(isLocationLoading = false)
-      }
-    } catch (_: Exception) {
-      _prayerState.value = _prayerState.value.copy(isLocationLoading = false)
+
+    locationService.requestFreshLocation { userLoc: UserLocation ->
+      prefs.edit()
+        .putFloat("last_lat", userLoc.latitude.toFloat())
+        .putFloat("last_lon", userLoc.longitude.toFloat())
+        .putString("last_city", userLoc.locationNameArabic)
+        .apply()
+
+      calculatePrayersForLocation(
+        lat = userLoc.latitude,
+        lon = userLoc.longitude,
+        locationName = userLoc.locationNameArabic,
+        accuracy = userLoc.accuracyMeters
+      )
     }
   }
 
   fun selectCity(name: String, lat: Double, lon: Double) {
+    prefs.edit()
+      .putFloat("last_lat", lat.toFloat())
+      .putFloat("last_lon", lon.toFloat())
+      .putString("last_city", name)
+      .apply()
+
     calculatePrayersForLocation(lat, lon, name)
+  }
+
+  fun setCalculationMethod(method: CalculationMethod) {
+    prefs.edit().putInt("calc_method", method.ordinal).apply()
+    _prayerState.value = _prayerState.value.copy(calculationMethod = method)
+    val cur = _prayerState.value
+    calculatePrayersForLocation(cur.latitude, cur.longitude, cur.locationName, cur.accuracyMeters)
+  }
+
+  fun setJuristicMethod(method: JuristicMethod) {
+    prefs.edit().putInt("juristic_method", method.ordinal).apply()
+    _prayerState.value = _prayerState.value.copy(juristicMethod = method)
+    val cur = _prayerState.value
+    calculatePrayersForLocation(cur.latitude, cur.longitude, cur.locationName, cur.accuracyMeters)
   }
 
   fun togglePrayerNotification(prayerName: String, enabled: Boolean) {
@@ -166,36 +212,29 @@ class PrayerTimesManager(private val context: Context) {
     }
   }
 
-  private fun resolveCityName(lat: Double, lon: Double): String {
-    return try {
-      val geocoder = Geocoder(context, Locale("ar"))
-      @Suppress("DEPRECATION")
-      val addresses = geocoder.getFromLocation(lat, lon, 1)
-      if (!addresses.isNullOrEmpty()) {
-        val address = addresses[0]
-        val city = address.locality ?: address.subAdminArea ?: address.adminArea ?: "موقعك الحالي"
-        val country = address.countryName ?: ""
-        if (country.isNotEmpty()) "$city، $country" else city
-      } else {
-        "موقعك الحالي (GPS)"
-      }
-    } catch (_: Exception) {
-      "موقعك الحالي (GPS)"
-    }
-  }
-
-  private fun calculatePrayersForLocation(lat: Double, lon: Double, locationName: String) {
+  /**
+   * High-precision Islamic Astronomical Prayer Times Calculation Algorithm
+   */
+  fun calculatePrayersForLocation(
+    lat: Double,
+    lon: Double,
+    locationName: String,
+    accuracy: Float = 0f
+  ) {
     val cal = Calendar.getInstance()
     val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
     val timeZoneOffsetHours = TimeZone.getDefault().rawOffset / 3600000.0
 
-    // Solar calculation
+    val calcMethod = _prayerState.value.calculationMethod
+    val juristic = _prayerState.value.juristicMethod
+
+    // 1. Solar coordinates calculation
     val b = 2 * Math.PI * (dayOfYear - 81) / 365.0
     val eqOfTimeMinutes = 9.87 * sin(2 * b) - 7.53 * cos(b) - 1.5 * sin(b)
-    val solarDeclination = 23.45 * sin(2 * Math.PI * (284 + dayOfYear) / 365.0)
+    val solarDeclinationDeg = 23.45 * sin(2 * Math.PI * (284 + dayOfYear) / 365.0)
 
     val latRad = Math.toRadians(lat)
-    val decRad = Math.toRadians(solarDeclination)
+    val decRad = Math.toRadians(solarDeclinationDeg)
 
     fun hourAngle(altitudeAngleDeg: Double): Double {
       val altRad = Math.toRadians(altitudeAngleDeg)
@@ -204,18 +243,25 @@ class PrayerTimesManager(private val context: Context) {
       return Math.toDegrees(acos(clamped))
     }
 
-    val solarNoonHours = 12.0 + timeZoneOffsetHours - (lon / 15.0) - (eqOfTimeMinutes / 60.0)
+    // Solar noon (Dhuhr): with 1 minute precautionary offset (احتياط زوال الشمس)
+    val solarNoonHours = 12.0 + timeZoneOffsetHours - (lon / 15.0) - (eqOfTimeMinutes / 60.0) + (1.0 / 60.0)
 
-    val sunriseAngle = hourAngle(-0.833) / 15.0
-    val fajrAngle = hourAngle(-18.0) / 15.0
-    val maghribAngle = sunriseAngle
+    // Sunrise and Maghrib (altitude angle = -0.833° for refraction and solar disc)
+    val sunriseHourAngle = hourAngle(-0.833) / 15.0
+    val fajrHourAngle = hourAngle(-calcMethod.fajrAngle) / 15.0
+    val maghribHourAngle = sunriseHourAngle
 
-    // Asr shadow angle (Shafi'i: shadow length = object + noon shadow)
-    val noonShadow = tan(abs(latRad - decRad))
-    val asrAltRad = atan(1.0 / (1.0 + noonShadow))
-    val asrAngle = hourAngle(Math.toDegrees(asrAltRad)) / 15.0
+    // Asr shadow angle based on selected juristic method
+    val noonShadow = abs(tan(latRad - decRad))
+    val asrAltRad = atan(1.0 / (juristic.shadowFactor + noonShadow))
+    val asrHourAngle = hourAngle(Math.toDegrees(asrAltRad)) / 15.0
 
-    val ishaAngle = hourAngle(-17.5) / 15.0
+    // Isha calculation
+    val ishaHourAngle = if (calcMethod.ishaMinutesAfterMaghrib != null) {
+      null // Fixed interval after Maghrib
+    } else {
+      hourAngle(-calcMethod.ishaAngle) / 15.0
+    }
 
     fun toHourMin(timeDec: Double): Pair<Int, Int> {
       val normalized = (timeDec % 24.0 + 24.0) % 24.0
@@ -224,12 +270,17 @@ class PrayerTimesManager(private val context: Context) {
       return Pair(h, m)
     }
 
-    val (fajrH, fajrM) = toHourMin(solarNoonHours - fajrAngle)
-    val (sunH, sunM) = toHourMin(solarNoonHours - sunriseAngle)
+    val (fajrH, fajrM) = toHourMin(solarNoonHours - fajrHourAngle)
+    val (sunH, sunM) = toHourMin(solarNoonHours - sunriseHourAngle)
     val (dhuhrH, dhuhrM) = toHourMin(solarNoonHours)
-    val (asrH, asrM) = toHourMin(solarNoonHours + asrAngle)
-    val (maghribH, maghribM) = toHourMin(solarNoonHours + maghribAngle)
-    val (ishaH, ishaM) = toHourMin(solarNoonHours + ishaAngle)
+    val (asrH, asrM) = toHourMin(solarNoonHours + asrHourAngle)
+    val (maghribH, maghribM) = toHourMin(solarNoonHours + maghribHourAngle)
+
+    val (ishaH, ishaM) = if (calcMethod.ishaMinutesAfterMaghrib != null) {
+      toHourMin(solarNoonHours + maghribHourAngle + (calcMethod.ishaMinutesAfterMaghrib / 60.0))
+    } else {
+      toHourMin(solarNoonHours + (ishaHourAngle ?: (hourAngle(-17.5) / 15.0)))
+    }
 
     val prayers = listOf(
       PrayerTimeItem("الفجر", "Fajr", String.format("%02d:%02d", fajrH, fajrM), fajrH, fajrM, prefs.getBoolean("notif_fajr", true)),
@@ -242,15 +293,17 @@ class PrayerTimesManager(private val context: Context) {
 
     val (nextName, remainingStr) = computeNextPrayerAndCountdown(prayers)
 
-    _prayerState.value = PrayerState(
+    _prayerState.value = _prayerState.value.copy(
       locationName = locationName,
       latitude = lat,
       longitude = lon,
       prayers = prayers,
       nextPrayerName = nextName,
       timeRemaining = remainingStr,
-      isLocationLoading = false
+      isLocationLoading = false,
+      accuracyMeters = accuracy
     )
+
     schedulePrayerAlarms(prayers)
   }
 
@@ -275,7 +328,6 @@ class PrayerTimesManager(private val context: Context) {
     val now = Calendar.getInstance()
     val nowMillis = now.timeInMillis
 
-    // Filter out Sunrise ("الشروق") for next prayer designation, only consider the 5 fard prayers
     val actualPrayers = prayers.filter { it.nameArabic != "الشروق" }
     if (actualPrayers.isEmpty()) return Pair("الفجر", "00:00:00")
 
@@ -297,7 +349,6 @@ class PrayerTimesManager(private val context: Context) {
     }
 
     if (nextPrayer == null || nextPrayerCal == null) {
-      // All prayers today have passed -> Next prayer is tomorrow's Fajr
       val fajr = actualPrayers.first()
       nextPrayer = fajr
       nextPrayerCal = (now.clone() as Calendar).apply {

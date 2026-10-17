@@ -1,0 +1,145 @@
+name: Android Build & Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Create a GitHub Release draft or published release'
+        required: false
+        type: boolean
+        default: true
+      release_tag:
+        description: 'Tag name for release (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Package APK / AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Make Gradlew Executable
+        run: chmod +x ./gradlew
+
+      - name: Prepare Environment File (.env)
+        run: |
+          if [ ! -f .env ]; then
+            if [ -f .env.example ]; then
+              cp .env.example .env
+            else
+              echo "GEMINI_API_KEY=MY_GEMINI_API_KEY" > .env
+            fi
+          fi
+
+      - name: Configure Keystore for Signing
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > my-upload-key.jks
+          elif [ -f debug.keystore ]; then
+            cp debug.keystore my-upload-key.jks
+          else
+            keytool -genkey -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android,O=Android,C=US"
+          fi
+          cp my-upload-key.jks debug.keystore
+
+      - name: Build Release APK and App Bundle
+        env:
+          KEYSTORE_PATH: my-upload-key.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+        run: |
+          ./gradlew assembleRelease bundleRelease --stacktrace
+
+      - name: Build Debug APK as Backup
+        run: |
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Locate and Rename Artifacts
+        id: locate_artifacts
+        run: |
+          mkdir -p release-artifacts
+          # Copy release APK if generated
+          if compgen -G "app/build/outputs/apk/release/*.apk" > /dev/null; then
+            cp app/build/outputs/apk/release/*.apk release-artifacts/Quran-App-Release.apk
+          fi
+          # Copy debug APK
+          if compgen -G "app/build/outputs/apk/debug/*.apk" > /dev/null; then
+            cp app/build/outputs/apk/debug/*.apk release-artifacts/Quran-App-Debug.apk
+          fi
+          # Copy bundle AAB
+          if compgen -G "app/build/outputs/bundle/release/*.aab" > /dev/null; then
+            cp app/build/outputs/bundle/release/*.aab release-artifacts/Quran-App-Release.aab
+          fi
+          ls -lh release-artifacts/
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: quran-app-build-outputs
+          path: release-artifacts/*
+          retention-days: 30
+
+      - name: Determine Release Tag
+        id: release_info
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          elif [ "${{ github.event.inputs.release_tag }}" != "" ]; then
+            TAG_NAME="${{ github.event.inputs.release_tag }}"
+          else
+            TAG_NAME="v1.0.${{ github.run_number }}"
+          fi
+          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.create_release == 'true' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_info.outputs.tag_name }}
+          name: "إصدار تطبيق القرآن الكريم والقبلة ${{ steps.release_info.outputs.tag_name }}"
+          body: |
+            ## 📱 إصدار تطبيق القرآن الكريم ومواقيت الصلاة والأذان الشرعي
+
+            ### ✨ ما يتضمنه هذا الإصدار:
+            - **المصحف الشريف كاملاً (114 سورة و 6236 آية بالرسم العثماني المعتمد)** بدون الحاجة للإنترنت.
+            - **مشغل التلاوات الصوتية** بصوت مشاهير القراء (الشيخ الحصري، المنشاوي، عبد الباسط، العفاسي، المعيقلي).
+            - **خدمة الموقع والمواقيت الفلكية الدقيقة (`LocationService`)** مع حساب الصلوات والشروق والعد التنازلي.
+            - **الأذان الشرعي الشريف بصوت شيخ المؤذنين بالحرم المكي (علي ملا)** مع الإشعارات الدقيقة.
+            - **المساعد الإسلامي الذكي والصوتي** لإخراج الفتاوى الشرعية وأحكام التجويد بالدليل المعتمد أولاً.
+            - **بوصلة القبلة التفاعلية** المباشرة باتجاه الكعبة المشرفة.
+            - **حصن المسلم والأذكار والسبحة الإلكترونية**.
+
+            ### 📦 ملفات التثبيت المرفقة:
+            - `Quran-App-Release.apk`: ملف التثبيت المباشر على الهاتف (جاهز للاستخدام).
+            - `Quran-App-Debug.apk`: نسخة تجريبية سريعة.
+            - `Quran-App-Release.aab`: حزمة النشر لمتجر جوجل بلاي (Android App Bundle).
+          files: |
+            release-artifacts/Quran-App-Release.apk
+            release-artifacts/Quran-App-Debug.apk
+            release-artifacts/Quran-App-Release.aab
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
