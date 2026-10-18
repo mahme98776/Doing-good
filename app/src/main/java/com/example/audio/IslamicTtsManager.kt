@@ -14,33 +14,21 @@ class IslamicTtsManager(private val context: Context) : TextToSpeech.OnInitListe
 
   private var tts: TextToSpeech? = null
   private var isInitialized = false
-  private var toneGenerator: ToneGenerator? = null
 
   private val _isSpeaking = MutableStateFlow(false)
   val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
-  private val _currentlySpokenText = MutableStateFlow<String?>(null)
-  val currentlySpokenText: StateFlow<String?> = _currentlySpokenText.asStateFlow()
-
   init {
-    try {
-      toneGenerator = ToneGenerator(AudioManager.STREAM_MUSIC, 90)
-    } catch (_: Exception) {}
-    tts = TextToSpeech(context.applicationContext, this)
+    tts = TextToSpeech(context, this)
   }
 
   override fun onInit(status: Int) {
     if (status == TextToSpeech.SUCCESS) {
-      val arLocale = Locale("ar")
-      val result = tts?.setLanguage(arLocale)
-      if (result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
-        isInitialized = true
-        tts?.setSpeechRate(0.92f)
-        tts?.setPitch(1.0f)
-      } else {
+      val result = tts?.setLanguage(Locale("ar"))
+      if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
         tts?.language = Locale.getDefault()
-        isInitialized = true
       }
+      isInitialized = true
 
       tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {
@@ -49,86 +37,60 @@ class IslamicTtsManager(private val context: Context) : TextToSpeech.OnInitListe
 
         override fun onDone(utteranceId: String?) {
           _isSpeaking.value = false
-          _currentlySpokenText.value = null
         }
 
         @Deprecated("Deprecated in Java")
         override fun onError(utteranceId: String?) {
           _isSpeaking.value = false
-          _currentlySpokenText.value = null
         }
       })
     }
   }
 
-  fun playChime() {
-    try {
-      ensureAudibleVolume()
-      toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP2, 200)
-    } catch (_: Exception) {}
+  fun speak(text: String) {
+    playNotificationTone()
+    if (!isInitialized) return
+    ensureAudibleVolume()
+
+    val cleanText = text
+      .replace(Regex("[\\u064B-\\u065F\\u0670]"), "") // Remove diacritics for clearer TTS
+      .replace("﴿", "")
+      .replace("﴾", "")
+      .replace("•", "")
+      .replace("📌", "")
+      .replace("⚖️", "")
+      .replace("💡", "")
+
+    tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "IslamicAssistantSpeech")
   }
 
-  fun speak(text: String) {
-    if (text.isBlank()) return
+  fun stop() {
+    tts?.stop()
+    _isSpeaking.value = false
+  }
 
-    ensureAudibleVolume()
-    playChime()
-
-    if (!isInitialized) return
-
-    stop()
-
-    val cleanedText = cleanForSpeech(text)
-    _currentlySpokenText.value = text
-    _isSpeaking.value = true
-
-    tts?.speak(cleanedText, TextToSpeech.QUEUE_FLUSH, null, "ISLAMIC_AI_${System.currentTimeMillis()}")
+  fun playNotificationTone() {
+    try {
+      val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
+      tone.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+    } catch (_: Exception) {}
   }
 
   private fun ensureAudibleVolume() {
     try {
       val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
       audioManager?.let { am ->
-        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        if (curVol < (maxVol * 0.4f)) {
-          am.setStreamVolume(AudioManager.STREAM_MUSIC, (maxVol * 0.85f).toInt(), 0)
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (current <= 1 && max > 0) {
+          am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.7).toInt().coerceAtLeast(1), 0)
         }
       }
     } catch (_: Exception) {}
   }
 
-  fun stop() {
-    tts?.stop()
-    _isSpeaking.value = false
-    _currentlySpokenText.value = null
-  }
-
-  fun toggleSpeech(text: String) {
-    if (_isSpeaking.value && _currentlySpokenText.value == text) {
-      stop()
-    } else {
-      speak(text)
-    }
-  }
-
   fun shutdown() {
-    stop()
-    try {
-      toneGenerator?.release()
-      toneGenerator = null
-    } catch (_: Exception) {}
+    tts?.stop()
     tts?.shutdown()
-    tts = null
-  }
-
-  private fun cleanForSpeech(input: String): String {
-    return input
-      .replace(Regex("[#*_`~>•]"), " ")
-      .replace("﴿", "")
-      .replace("﴾", "")
-      .replace(Regex("[\\[\\](){}]"), " ")
-      .replace(Regex("\\s+"), " ")
-      .trim()
   }
 }

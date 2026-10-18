@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,7 +8,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,352 +20,252 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.audio.AudioPlayerManager
-import com.example.audio.AudioPlayerState
-import com.example.data.QuranRepository
-import com.example.model.Reciter
+import com.example.audio.QuranPlayerState
+import com.example.audio.Reciter
+import com.example.audio.availableReciters
 import com.example.model.Surah
-import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldDark
-import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.IslamicGold
+import com.example.ui.theme.IslamicGreen
 
 @Composable
 fun AudioScreen(
-  playerState: AudioPlayerState,
-  audioManager: AudioPlayerManager,
-  onOpenSurahReader: (Surah) -> Unit,
+  playerState: QuranPlayerState,
+  surahs: List<Surah>,
+  onReciterSelected: (Reciter) -> Unit,
+  onPlaySurah: (Surah, Int) -> Unit,
+  onTogglePlayPause: () -> Unit,
+  onNextAyah: () -> Unit,
+  onPreviousAyah: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  var showReciterModal by remember { mutableStateOf(false) }
+  var showReciterMenu by remember { mutableStateOf(false) }
 
-  LazyColumn(
+  Column(
     modifier = modifier
       .fillMaxSize()
-      .padding(horizontal = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp)
+      .padding(horizontal = 16.dp)
   ) {
-    item {
-      Spacer(modifier = Modifier.height(6.dp))
-      // Main Active Player Card
-      Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = EmeraldDark,
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // Reciter Selector Card
+    Card(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clickable { showReciterMenu = true },
+      shape = RoundedCornerShape(16.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+      Row(
         modifier = Modifier
           .fillMaxWidth()
-          .testTag("audio_player_main_card")
-      ) {
-        Column(
-          modifier = Modifier.padding(20.dp),
-          horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-          // Reciter name badge
-          Row(
-            modifier = Modifier
-              .clip(RoundedCornerShape(20.dp))
-              .background(Color.White.copy(alpha = 0.12f))
-              .clickable { showReciterModal = true }
-              .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Icon(
-              imageVector = Icons.Default.RecordVoiceOver,
-              contentDescription = "القارئ",
-              tint = IslamicGold,
-              modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = playerState.selectedReciter.nameArabic,
-              style = MaterialTheme.typography.bodySmall,
-              fontWeight = FontWeight.Bold,
-              color = Color.White
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-              imageVector = Icons.Default.ArrowDropDown,
-              contentDescription = "تبديل القارئ",
-              tint = Color.White,
-              modifier = Modifier.size(16.dp)
-            )
-          }
-
-          Spacer(modifier = Modifier.height(18.dp))
-
-          // Big Graphic Circle
-          Box(
-            modifier = Modifier
-              .size(100.dp)
-              .clip(CircleShape)
-              .background(IslamicGold.copy(alpha = 0.2f))
-              .border(2.dp, IslamicGold, CircleShape),
-            contentAlignment = Alignment.Center
-          ) {
-            if (playerState.isBuffering) {
-              CircularProgressIndicator(color = IslamicGold)
-            } else {
-              Icon(
-                imageVector = Icons.Default.GraphicEq,
-                contentDescription = "موجات الصوت",
-                tint = IslamicGold,
-                modifier = Modifier.size(54.dp)
-              )
-            }
-          }
-
-          Spacer(modifier = Modifier.height(16.dp))
-
-          Text(
-            text = "سورة ${playerState.currentSurahName}",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
-          )
-          Text(
-            text = "الآية الكريمة رقم ${playerState.currentAyahNumber} من ${playerState.totalVersesInSurah}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.8f)
-          )
-
-          Spacer(modifier = Modifier.height(18.dp))
-
-          // Timeline Slider
-          val progress = if (playerState.durationMs > 0) {
-            (playerState.currentPositionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-          } else 0f
-
-          Slider(
-            value = progress,
-            onValueChange = { newProg ->
-              val newMs = (newProg * playerState.durationMs).toInt()
-              audioManager.seekTo(newMs)
-            },
-            colors = SliderDefaults.colors(
-              thumbColor = IslamicGold,
-              activeTrackColor = IslamicGold,
-              inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-          )
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-          ) {
-            Text(
-              text = formatTime(playerState.currentPositionMs),
-              style = MaterialTheme.typography.labelSmall,
-              color = Color.White.copy(alpha = 0.7f)
-            )
-            Text(
-              text = formatTime(playerState.durationMs),
-              style = MaterialTheme.typography.labelSmall,
-              color = Color.White.copy(alpha = 0.7f)
-            )
-          }
-
-          Spacer(modifier = Modifier.height(16.dp))
-
-          // Control buttons: Prev, Play/Pause, Next
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-          ) {
-            IconButton(
-              onClick = { audioManager.previousAyah() },
-              modifier = Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.15f))
-            ) {
-              Icon(
-                imageVector = Icons.Default.SkipPrevious,
-                contentDescription = "الآية السابقة",
-                tint = Color.White
-              )
-            }
-
-            IconButton(
-              onClick = {
-                if (playerState.currentPositionMs == 0 && !playerState.isPlaying) {
-                  audioManager.playAyah(
-                    playerState.currentSurahNumber,
-                    playerState.currentAyahNumber,
-                    playerState.currentSurahName,
-                    playerState.totalVersesInSurah
-                  )
-                } else {
-                  audioManager.togglePlayPause()
-                }
-              },
-              modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(IslamicGold)
-                .testTag("audio_main_play_button")
-            ) {
-              Icon(
-                imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = if (playerState.isPlaying) "إيقاف مؤقت" else "تشغيل",
-                tint = Color.White,
-                modifier = Modifier.size(36.dp)
-              )
-            }
-
-            IconButton(
-              onClick = { audioManager.nextAyah() },
-              modifier = Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.15f))
-            ) {
-              Icon(
-                imageVector = Icons.Default.SkipNext,
-                contentDescription = "الآية التالية",
-                tint = Color.White
-              )
-            }
-          }
-        }
-      }
-    }
-
-    // Section title: قائمة القراء المعتمدين
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
+          .padding(14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
+        Column {
+          Text(
+            text = "القارئ الحالي",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text = playerState.selectedReciter.nameArabic,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = IslamicGreen
+          )
+        }
         Text(
-          text = "مشاهير القراء المعتمدين",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-          text = "${QuranRepository.reciters.size} قراء",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
+          text = "تغيير القارئ",
+          fontSize = 13.sp,
+          color = IslamicGold,
+          fontWeight = FontWeight.Bold
         )
       }
     }
 
-    items(QuranRepository.reciters) { reciter ->
-      val isSelected = playerState.selectedReciter.id == reciter.id
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (isSelected) EmeraldContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surface,
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Active Now Playing Player Card
+    Card(
+      modifier = Modifier.fillMaxWidth(),
+      shape = RoundedCornerShape(18.dp),
+      colors = CardDefaults.cardColors(containerColor = IslamicGreen.copy(alpha = 0.08f)),
+      elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .border(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-            shape = RoundedCornerShape(14.dp)
-          )
-          .clickable { audioManager.setReciter(reciter) }
-          .testTag("reciter_card_${reciter.id}")
+          .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
       ) {
+        val surahName = playerState.currentSurah?.nameArabic ?: "اختر سورة للاستماع"
+        val ayahText = if (playerState.currentSurah != null) {
+          "الآية رقم ${playerState.currentAyahNumber} من ${playerState.totalAyahsInSurah}"
+        } else {
+          "اضغط على أي سورة بالأسفل للبدء"
+        }
+
+        Text(
+          text = if (playerState.currentSurah != null) "سورة $surahName" else surahName,
+          fontSize = 18.sp,
+          fontWeight = FontWeight.Bold,
+          color = IslamicGreen
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = ayahText,
+          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Playback Controls
         Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-              modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.surfaceVariant),
-              contentAlignment = Alignment.Center
-            ) {
+          IconButton(onClick = onPreviousAyah) {
+            Icon(Icons.Default.SkipPrevious, contentDescription = "الآية السابقة", tint = IslamicGreen)
+          }
+
+          FilledIconButton(
+            onClick = onTogglePlayPause,
+            modifier = Modifier
+              .size(52.dp)
+              .testTag("audio_play_pause_btn"),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = IslamicGreen)
+          ) {
+            if (playerState.isBuffering) {
+              CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+            } else {
               Icon(
-                imageVector = Icons.Default.Person,
-                contentDescription = "قارئ",
-                tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-              )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-              Text(
-                text = reciter.nameArabic,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.onSurface
-              )
-              Text(
-                text = reciter.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = if (playerState.isPlaying) "إيقاف مؤقت" else "تشغيل",
+                tint = Color.White
               )
             }
           }
 
-          if (isSelected) {
-            Icon(
-              imageVector = Icons.Default.CheckCircle,
-              contentDescription = "تم الاختيار",
-              tint = EmeraldPrimary
-            )
+          IconButton(onClick = onNextAyah) {
+            Icon(Icons.Default.SkipNext, contentDescription = "الآية التالية", tint = IslamicGreen)
           }
         }
       }
     }
 
-    item {
-      Spacer(modifier = Modifier.height(80.dp))
+    Spacer(modifier = Modifier.height(14.dp))
+
+    Text(
+      text = "قائمة السور للتلاوة الصوتية",
+      fontSize = 16.sp,
+      fontWeight = FontWeight.Bold,
+      color = IslamicGreen
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    // List of Surahs to Play
+    LazyColumn(
+      modifier = Modifier.fillMaxSize(),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      contentPadding = PaddingValues(bottom = 80.dp)
+    ) {
+      items(surahs, key = { it.number }) { surah ->
+        Card(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onPlaySurah(surah, 1) },
+          shape = RoundedCornerShape(12.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Box(
+                modifier = Modifier
+                  .size(38.dp)
+                  .clip(CircleShape)
+                  .background(IslamicGreen.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center
+              ) {
+                Text(
+                  text = "${surah.number}",
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 13.sp,
+                  color = IslamicGreen
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column {
+                Text(
+                  text = "سورة ${surah.nameArabic}",
+                  fontSize = 16.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                  text = "${surah.numberOfAyahs} آيات • ${surah.revelationType}",
+                  fontSize = 12.sp,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+
+            Icon(
+              imageVector = Icons.Default.PlayArrow,
+              contentDescription = "تشغيل السورة",
+              tint = IslamicGreen
+            )
+          }
+        }
+      }
     }
   }
 
-  // Reciter Selector Sheet
-  if (showReciterModal) {
+  // Reciter Selection Dialog
+  if (showReciterMenu) {
     AlertDialog(
-      onDismissRequest = { showReciterModal = false },
-      title = { Text("اختر القارئ المفضل", fontWeight = FontWeight.Bold) },
+      onDismissRequest = { showReciterMenu = false },
+      title = { Text("اختر القارئ المفضل", fontWeight = FontWeight.Bold, color = IslamicGreen) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          QuranRepository.reciters.forEach { reciter ->
+        Column {
+          availableReciters.forEach { reciter ->
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable {
-                  audioManager.setReciter(reciter)
-                  showReciterModal = false
-                }
                 .padding(vertical = 8.dp),
               verticalAlignment = Alignment.CenterVertically
             ) {
               RadioButton(
-                selected = playerState.selectedReciter.id == reciter.id,
+                selected = (reciter.id == playerState.selectedReciter.id),
                 onClick = {
-                  audioManager.setReciter(reciter)
-                  showReciterModal = false
+                  onReciterSelected(reciter)
+                  showReciterMenu = false
                 }
               )
               Spacer(modifier = Modifier.width(8.dp))
-              Text(text = reciter.nameArabic, fontWeight = FontWeight.SemiBold)
+              Text(text = reciter.nameArabic, fontSize = 15.sp)
             }
           }
         }
       },
       confirmButton = {
-        TextButton(onClick = { showReciterModal = false }) {
-          Text("إغلاق")
+        TextButton(onClick = { showReciterMenu = false }) {
+          Text("إلغاء", color = IslamicGreen)
         }
       }
     )
   }
-}
-
-private fun formatTime(millis: Int): String {
-  val totalSec = millis / 1000
-  val minutes = totalSec / 60
-  val seconds = totalSec % 60
-  return "%d:%02d".format(minutes, seconds)
 }

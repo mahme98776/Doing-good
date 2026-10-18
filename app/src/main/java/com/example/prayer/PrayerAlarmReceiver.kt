@@ -7,73 +7,58 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.RingtoneManager
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
+import com.example.R
 
 class PrayerAlarmReceiver : BroadcastReceiver() {
 
-  override fun onReceive(context: Context, intent: Intent) {
-    val prayerName = intent.getStringExtra("PRAYER_NAME") ?: "الصلاة"
-    val isPreAlert = intent.getBooleanExtra("IS_PRE_ALERT", false)
+  override fun onReceive(context: Context, intent: Intent?) {
+    val prayerName = intent?.getStringExtra("PRAYER_NAME") ?: "الصلاة"
+    val isPreAlert = intent?.getBooleanExtra("IS_PRE_ALERT", false) ?: false
 
-    val channelId = if (isPreAlert) "prayer_pre_alert_channel" else "prayer_adhan_channel"
+    showPrayerNotification(context, prayerName, isPreAlert)
+  }
+
+  private fun showPrayerNotification(context: Context, prayerName: String, isPreAlert: Boolean) {
+    val channelId = "prayer_adhan_channel"
     val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    val title = if (isPreAlert) {
-      "⏳ اقترب موعد أذان $prayerName (بقي ١٥ دقيقة)"
-    } else {
-      "🕌 حان الآن موعد أذان $prayerName"
-    }
-
-    val content = if (isPreAlert) {
-      "استعد للوضوء وصلاة السنن، بارك الله في وقتك ورزقك الخشوع."
-    } else {
-      "الله أكبر الله أكبر.. حي على الصلاة، حي على الفلاح. أقم صلاتك تنل بركتك."
-    }
-
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val channelName = if (isPreAlert) "تنبيه اقتراب الصلاة (١٥ دقيقة مسبقاً)" else "أذان وتنبيهات الصلوات الخمس"
-      val importance = NotificationManager.IMPORTANCE_HIGH
-      val channel = NotificationChannel(channelId, channelName, importance).apply {
-        description = "تنبيهات أوقات الصلاة والأذان بدقة حسب موقعك"
+      val channel = NotificationChannel(
+        channelId,
+        "تنبيهات مواقيت الصلاة والأذان",
+        NotificationManager.IMPORTANCE_HIGH
+      ).apply {
+        description = "إشعارات مواقيت الصلاة والأذان الشرعي"
         enableVibration(true)
-        vibrationPattern = longArrayOf(0, 500, 200, 500)
-        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        setSound(
-          soundUri,
-          AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        )
       }
       notificationManager.createNotificationChannel(channel)
     }
 
-    val launchIntent = Intent(context, MainActivity::class.java).apply {
+    val contentIntent = Intent(context, MainActivity::class.java).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-      putExtra("OPEN_TAB", "PRAYER")
     }
-
     val pendingIntent = PendingIntent.getActivity(
       context,
       prayerName.hashCode(),
-      launchIntent,
+      contentIntent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
+
+    val title = if (isPreAlert) "اقترب موعد صلاة $prayerName" else "حان الآن موعد أذان $prayerName"
+    val message = if (isPreAlert) "استعد للوضوء وأداء صلاة $prayerName" else "حيّ على الصلاة، حيّ على الفلاح"
 
     val notification = NotificationCompat.Builder(context, channelId)
       .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
       .setContentTitle(title)
-      .setContentText(content)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+      .setContentText(message)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setCategory(NotificationCompat.CATEGORY_ALARM)
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)
-      .setVibrate(longArrayOf(0, 500, 200, 500))
       .build()
 
     val notifId = if (isPreAlert) prayerName.hashCode() + 5000 else prayerName.hashCode()
@@ -81,22 +66,24 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
 
     if (!isPreAlert) {
       try {
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-        val wakeLock = powerManager?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "PrayerAlarm:AdhanWakeLock")
-        wakeLock?.acquire(3 * 60 * 1000L)
-
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-        val maxVol = audioManager?.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM) ?: 10
-        audioManager?.setStreamVolume(android.media.AudioManager.STREAM_ALARM, (maxVol * 0.9f).toInt(), 0)
-
-        val mp = android.media.MediaPlayer.create(context, com.example.R.raw.adhan_makkah)
-        mp?.start()
-        mp?.setOnCompletionListener {
-          try {
-            if (wakeLock?.isHeld == true) wakeLock.release()
-          } catch (_: Exception) {}
-          it.release()
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        audioManager?.let { am ->
+          val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+          val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+          if (current < max / 2) {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.7).toInt().coerceAtLeast(1), 0)
+          }
         }
+        val player = MediaPlayer.create(context, R.raw.adhan_makkah).apply {
+          setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_ALARM)
+              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+              .build()
+          )
+        }
+        player.start()
+        player.setOnCompletionListener { it.release() }
       } catch (_: Exception) {}
     }
   }

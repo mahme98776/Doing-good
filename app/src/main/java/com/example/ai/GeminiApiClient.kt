@@ -94,7 +94,7 @@ object GeminiApiClient {
           }
         }
       } catch (_: Exception) {
-        // Try next fallback model
+        // Fallback to next model
       }
     }
     return@withContext null

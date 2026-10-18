@@ -12,7 +12,6 @@ sealed interface VoiceCommandAction {
 
 object VoiceAssistantManager {
 
-  // Natural Arabic Surah matching (Egyptian colloquial + standard Arabic)
   fun findSurahByVoice(spokenText: String): Surah? {
     val clean = spokenText.trim()
       .replace("سورة", "")
@@ -48,11 +47,10 @@ object VoiceAssistantManager {
     }
   }
 
-  // Parses voice commands directly into instant actions
   fun processVoiceInput(spokenText: String): VoiceCommandAction {
     val q = spokenText.trim().lowercase()
 
-    // 1. Play audio recitations ("شغل سورة...", "اسمع سورة...", "تلاوة سورة...")
+    // 1. Play audio recitations
     if (q.contains("شغل") || q.contains("اسمع") || q.contains("تلاوة") || q.contains("تلاوه") || q.contains("صوت")) {
       val matchedSurah = findSurahByVoice(spokenText)
       if (matchedSurah != null) {
@@ -63,7 +61,7 @@ object VoiceAssistantManager {
       }
     }
 
-    // 2. Open Surah reader ("افتح سورة...", "اقرا سورة...", "هات سورة...")
+    // 2. Open Surah reader
     if (q.contains("افتح") || q.contains("اقرا") || q.contains("اقرأ") || q.contains("هات") || q.contains("قراءة") || q.contains("قراءه")) {
       val matchedSurah = findSurahByVoice(spokenText)
       if (matchedSurah != null) {
@@ -74,7 +72,6 @@ object VoiceAssistantManager {
       }
     }
 
-    // Check if the user just mentioned a Surah name directly (e.g. "سورة الكهف", "سورة يس")
     if (q.contains("سورة") || q.contains("سوره")) {
       val matchedSurah = findSurahByVoice(spokenText)
       if (matchedSurah != null) {
@@ -85,28 +82,28 @@ object VoiceAssistantManager {
       }
     }
 
-    // 3. Qibla compass commands ("القبلة", "اتجاه القبلة", "فين القبلة", "عايز أصلي")
+    // 3. Qibla
     if (q.contains("قبلة") || q.contains("قبله") || q.contains("كعبة") || q.contains("كعبه") || q.contains("اصلي") || q.contains("أصلي")) {
       return VoiceCommandAction.NavigateTab(
-        tabIndex = 2, // AppTab.QIBLA
+        tabIndex = 2,
         tabName = "القبلة",
-        responseText = "فتحتلك بوصلة القبلة، وجّه الجهاز في اتجاه السهم الدهبي عشان تظبط القبلة بالظبط."
+        responseText = "فتحتلك بوصلة القبلة، وجّه الجهاز في اتجاه السهم عشان تظبط القبلة بالظبط."
       )
     }
 
-    // 4. Adhkar and Tasbih ("أذكار", "السبحة", "تسبيح", "استغفار")
+    // 4. Azkar and Tasbih
     if (q.contains("اذكار") || q.contains("أذكار") || q.contains("سبحة") || q.contains("سبحه") || q.contains("تسبيح") || q.contains("استغفار")) {
       return VoiceCommandAction.NavigateTab(
-        tabIndex = 4, // AppTab.SEARCH (Contains Adhkar & Tasbih)
+        tabIndex = 4,
         tabName = "الأذكار والسبحة",
-        responseText = "فتحتلك قسم الأذكار والسبحة الإلكترونية، تقدر تسبح وتذكر الله دلوقتي."
+        responseText = "فتحتلك قسم الأذكار والسبحة الإلكترونية."
       )
     }
 
-    // 5. Quran List tab ("المصحف", "السور", "فهرس السور")
+    // 5. Quran List tab
     if (q.contains("المصحف") || q.contains("السور") || q.contains("فهرس")) {
       return VoiceCommandAction.NavigateTab(
-        tabIndex = 0, // AppTab.QURAN
+        tabIndex = 0,
         tabName = "المصحف",
         responseText = "رجعتك لفهرس المصحف الشريف وكل السور الـ ١١٤."
       )
