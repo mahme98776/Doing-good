@@ -130,6 +130,13 @@ fun PrayerTimesScreen(
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
             Text(
+              text = com.example.utils.HijriCalendarHelper.getTodayHijriDateString(),
+              color = Color.White.copy(alpha = 0.9f),
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
               text = "الصلاة القادمة: صلاة ${prayerTimes.nextPrayerName}",
               color = IslamicGold,
               fontSize = 16.sp,
