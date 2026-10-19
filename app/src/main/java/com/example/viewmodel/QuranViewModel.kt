@@ -59,6 +59,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val _selectedSurah = MutableStateFlow<Surah?>(null)
   val selectedSurah: StateFlow<Surah?> = _selectedSurah.asStateFlow()
 
+  private val _targetAyahNumber = MutableStateFlow<Int?>(null)
+  val targetAyahNumber: StateFlow<Int?> = _targetAyahNumber.asStateFlow()
+
   private val _currentVerses = MutableStateFlow<List<Ayah>>(emptyList())
   val currentVerses: StateFlow<List<Ayah>> = _currentVerses.asStateFlow()
 
@@ -74,6 +77,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _selectedCalculationMethod = MutableStateFlow(CalculationMethod.EGYPTIAN)
   val selectedCalculationMethod: StateFlow<CalculationMethod> = _selectedCalculationMethod.asStateFlow()
+
+  private val _minuteOffsets = MutableStateFlow<Map<String, Int>>(emptyMap())
+  val minuteOffsets: StateFlow<Map<String, Int>> = _minuteOffsets.asStateFlow()
 
   private val _prayerTimes = MutableStateFlow(
     PrayerTimeCalculator.calculatePrayerTimes(30.0444, 31.2357, method = CalculationMethod.EGYPTIAN)
@@ -112,6 +118,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val _isAiThinking = MutableStateFlow(false)
   val isAiThinking: StateFlow<Boolean> = _isAiThinking.asStateFlow()
 
+  private val _isAiVoiceEnabled = MutableStateFlow(true)
+  val isAiVoiceEnabled: StateFlow<Boolean> = _isAiVoiceEnabled.asStateFlow()
+
   init {
     viewModelScope.launch {
       QuranRepository.ensureAllSurahsLoaded(getApplication())
@@ -135,8 +144,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun openSurah(surah: Surah) {
+  fun openSurah(surah: Surah, targetAyah: Int? = null) {
     _selectedSurah.value = surah
+    _targetAyahNumber.value = targetAyah
     viewModelScope.launch {
       _isLoadingVerses.value = true
       val verses = QuranRepository.getVersesForSurah(getApplication(), surah.number)
@@ -145,8 +155,18 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun openSurahAtAyah(surahNumber: Int, ayahNumber: Int) {
+    val surah = QuranRepository.getSurahByNumber(surahNumber)
+    if (surah != null) {
+      openSurah(surah, ayahNumber)
+    }
+  }
+
+  fun searchAyahs(query: String) = QuranRepository.searchAyahs(query)
+
   fun closeSurahReader() {
     _selectedSurah.value = null
+    _targetAyahNumber.value = null
   }
 
   fun toggleBookmark(surahNumber: Int, ayahNumber: Int) {
@@ -156,6 +176,8 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     _bookmarkedAyahs.value = current
   }
 
+  fun hasLocationPermission(): Boolean = locationService.hasLocationPermission()
+
   fun refreshLocation() {
     viewModelScope.launch {
       locationService.requestCurrentCoordinates { loc ->
@@ -164,6 +186,27 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
         recalculatePrayers()
       }
     }
+  }
+
+  fun selectPredefinedCity(city: com.example.location.PredefinedCity) {
+    locationService.setManualCity(city) { loc ->
+      _userLocation.value = loc
+      qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude)
+      recalculatePrayers()
+    }
+  }
+
+  fun adjustPrayerOffset(prayerName: String, deltaMinutes: Int) {
+    val current = _minuteOffsets.value.toMutableMap()
+    val newVal = (current[prayerName] ?: 0) + deltaMinutes
+    current[prayerName] = newVal
+    _minuteOffsets.value = current
+    recalculatePrayers()
+  }
+
+  fun resetPrayerOffsets() {
+    _minuteOffsets.value = emptyMap()
+    recalculatePrayers()
   }
 
   fun setCalculationMethod(method: CalculationMethod) {
@@ -176,7 +219,8 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     val calc = PrayerTimeCalculator.calculatePrayerTimes(
       latitude = loc.latitude,
       longitude = loc.longitude,
-      method = _selectedCalculationMethod.value
+      method = _selectedCalculationMethod.value,
+      minuteOffsets = _minuteOffsets.value
     ).copy(locationName = loc.cityName)
     _prayerTimes.value = calc
   }
@@ -260,6 +304,29 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun toggleAiVoice() {
+    val current = _isAiVoiceEnabled.value
+    _isAiVoiceEnabled.value = !current
+    if (current) {
+      ttsManager.stop()
+    }
+  }
+
+  fun setAiVoiceEnabled(enabled: Boolean) {
+    _isAiVoiceEnabled.value = enabled
+    if (!enabled) {
+      ttsManager.stop()
+    }
+  }
+
+  fun toggleSpeakMessage(text: String) {
+    if (ttsManager.isSpeaking.value) {
+      ttsManager.stop()
+    } else {
+      ttsManager.speak(text)
+    }
+  }
+
   fun askIslamicAssistant(question: String) {
     val userMsg = AiMessage(sender = "user", text = question)
     _aiMessages.value = _aiMessages.value + userMsg
@@ -269,7 +336,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       val answer = IslamicAiAssistant.askAssistant(question)
       _isAiThinking.value = false
       _aiMessages.value = _aiMessages.value + AiMessage(sender = "ai", text = answer)
-      ttsManager.speak(answer)
+      if (_isAiVoiceEnabled.value) {
+        ttsManager.speak(answer)
+      }
     }
   }
 

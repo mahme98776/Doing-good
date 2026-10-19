@@ -14,9 +14,9 @@ import java.util.concurrent.TimeUnit
 object GeminiApiClient {
 
   private val httpClient = OkHttpClient.Builder()
-    .connectTimeout(25, TimeUnit.SECONDS)
-    .readTimeout(25, TimeUnit.SECONDS)
-    .writeTimeout(25, TimeUnit.SECONDS)
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(15, TimeUnit.SECONDS)
+    .writeTimeout(15, TimeUnit.SECONDS)
     .build()
 
   const val ISLAMIC_SHARIA_SYSTEM_PROMPT = """أنت العالم والمفتي والمساعد الإسلامي المعتمد في تطبيق القرآن الكريم الشامل.
@@ -41,10 +41,18 @@ object GeminiApiClient {
 
 الأسلوب: لغة عربية وقورة وسلسة وبلهجة ميسرة مهذبة، واضحة ومباشرة ومناسبة للقراءة وللاستماع الصوتي."""
 
-  private val SUPPORTED_MODELS = listOf("gemini-2.0-flash", "gemini-1.5-flash")
+  private val SUPPORTED_MODELS = listOf(
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.8-flash"
+  )
 
   suspend fun generateReligiousResponse(userQuestion: String): String? = withContext(Dispatchers.IO) {
-    val apiKey = BuildConfig.GEMINI_API_KEY
+    var apiKey = BuildConfig.GEMINI_API_KEY
+    if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
+      apiKey = System.getenv("GEMINI_API_KEY").orEmpty()
+    }
+
     if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
       return@withContext null
     }
@@ -94,7 +102,7 @@ object GeminiApiClient {
           }
         }
       } catch (_: Exception) {
-        // Fallback to next model
+        // Try next model
       }
     }
     return@withContext null

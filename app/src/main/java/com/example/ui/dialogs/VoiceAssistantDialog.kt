@@ -40,10 +40,12 @@ fun VoiceAssistantDialog(
   aiMessages: List<AiMessage>,
   isThinking: Boolean,
   isTtsSpeaking: Boolean,
+  isVoiceEnabled: Boolean = true,
   onDismiss: () -> Unit,
   onSendMessage: (String) -> Unit,
   onStopTts: () -> Unit,
-  onSpeakText: (String) -> Unit
+  onSpeakText: (String) -> Unit,
+  onToggleVoice: () -> Unit = {}
 ) {
   if (!isOpen) return
 
@@ -71,7 +73,9 @@ fun VoiceAssistantDialog(
     "نواقض الوضوء عند المذاهب الأربعة؟",
     "قراءة الفاتحة خلف الإمام؟",
     "مفطرات الصيام وما لا يفطر؟",
-    "أحكام النون الساكنة والتنوين؟"
+    "أحكام النون الساكنة والتنوين؟",
+    "كيف أصلي صلاة الاستخارة؟",
+    "ما فضل بر الوالدين في الإسلام؟"
   )
 
   LaunchedEffect(aiMessages.size) {
@@ -87,7 +91,7 @@ fun VoiceAssistantDialog(
     Surface(
       modifier = Modifier
         .fillMaxWidth(0.95f)
-        .fillMaxHeight(0.9f)
+        .fillMaxHeight(0.92f)
         .clip(RoundedCornerShape(24.dp)),
       color = MaterialTheme.colorScheme.surface
     ) {
@@ -101,7 +105,10 @@ fun VoiceAssistantDialog(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+          ) {
             Box(
               modifier = Modifier
                 .size(38.dp)
@@ -120,15 +127,29 @@ fun VoiceAssistantDialog(
                 fontSize = 16.sp
               )
               Text(
-                text = "إخراج الفتوى بالدليل الشرعي المعتمد أولاً",
-                color = IslamicGold,
+                text = if (isVoiceEnabled) "الصوت مفعل • إجابات منطوقة" else "الصوت مكتوم • إجابات نصية فقط",
+                color = if (isVoiceEnabled) IslamicGold else Color.White.copy(alpha = 0.7f),
                 fontSize = 11.sp
               )
             }
           }
 
-          IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_assistant_btn")) {
-            Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = Color.White)
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            // Master Voice Mute / Unmute Button
+            IconButton(
+              onClick = onToggleVoice,
+              modifier = Modifier.testTag("toggle_voice_btn")
+            ) {
+              Icon(
+                imageVector = if (isVoiceEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                contentDescription = if (isVoiceEnabled) "كتم صوت الذكاء الاصطناعي" else "تشغيل صوت الذكاء الاصطناعي",
+                tint = if (isVoiceEnabled) IslamicGold else Color.White.copy(alpha = 0.6f)
+              )
+            }
+
+            IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_assistant_btn")) {
+              Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = Color.White)
+            }
           }
         }
 
@@ -161,8 +182,7 @@ fun VoiceAssistantDialog(
             val isAi = msg.sender == "ai"
             Card(
               modifier = Modifier
-                .fillMaxWidth(if (isAi) 1.0f else 0.85f)
-                .align(if (isAi) Alignment.Start else Alignment.End),
+                .fillMaxWidth(if (isAi) 1.0f else 0.85f),
               shape = RoundedCornerShape(16.dp),
               colors = CardDefaults.cardColors(
                 containerColor = if (isAi) IslamicGreen.copy(alpha = 0.08f) else IslamicGold.copy(alpha = 0.15f)
@@ -174,20 +194,35 @@ fun VoiceAssistantDialog(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically
                 ) {
-                  Text(
-                    text = if (isAi) "العالم والمفتي الإسلامي" else "أنت",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isAi) IslamicGreen else Color(0xFF6D4C41)
-                  )
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                      imageVector = if (isAi) Icons.Default.School else Icons.Default.Person,
+                      contentDescription = null,
+                      tint = if (isAi) IslamicGreen else Color(0xFF6D4C41),
+                      modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                      text = if (isAi) "العالم والمفتي الإسلامي" else "سؤالك",
+                      fontSize = 13.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = if (isAi) IslamicGreen else Color(0xFF6D4C41)
+                    )
+                  }
 
                   if (isAi) {
-                    IconButton(onClick = { onSpeakText(msg.text) }, modifier = Modifier.size(28.dp)) {
+                    // Play/Stop Audio for this specific response
+                    IconButton(
+                      onClick = { onSpeakText(msg.text) },
+                      modifier = Modifier
+                        .size(32.dp)
+                        .testTag("speak_message_btn")
+                    ) {
                       Icon(
-                        imageVector = if (isTtsSpeaking) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                        contentDescription = "استماع صوتي للإجابة",
+                        imageVector = if (isTtsSpeaking) Icons.Default.StopCircle else Icons.Default.VolumeUp,
+                        contentDescription = if (isTtsSpeaking) "إيقاف الصوت" else "قراءة الإجابة صوتياً",
                         tint = IslamicGreen,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                       )
                     }
                   }
@@ -221,43 +256,28 @@ fun VoiceAssistantDialog(
           }
         }
 
-        // Bottom Input Bar
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Input Field and Buttons
         Row(
           modifier = Modifier
             .fillMaxWidth()
             .padding(12.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          // Voice Recognition Button
-          FilledIconButton(
-            onClick = {
-              try {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                  putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
-                  putExtra(RecognizerIntent.EXTRA_PROMPT, "تفضل بسؤالك الشرعي أو قل اسم سورة لتشغيلها...")
-                }
-                speechLauncher.launch(intent)
-              } catch (_: Exception) {}
-            },
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = IslamicGold),
-            modifier = Modifier.testTag("voice_assistant_mic_btn")
-          ) {
-            Icon(Icons.Default.Mic, contentDescription = "تحدث بصوتك", tint = Color.Black)
-          }
-
-          Spacer(modifier = Modifier.width(8.dp))
-
-          // Text Field
           OutlinedTextField(
             value = inputText,
             onValueChange = { inputText = it },
+            placeholder = { Text("اكتب سؤالك الشرعي هنا...", fontSize = 13.sp) },
             modifier = Modifier
               .weight(1f)
-              .testTag("assistant_input_field"),
-            placeholder = { Text("اكتب سؤالك الشرعي هنا...", fontSize = 13.sp) },
+              .testTag("assistant_text_input"),
             shape = RoundedCornerShape(20.dp),
-            maxLines = 3
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = IslamicGreen,
+              unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            ),
+            singleLine = true
           )
 
           Spacer(modifier = Modifier.width(8.dp))
@@ -266,16 +286,37 @@ fun VoiceAssistantDialog(
           FilledIconButton(
             onClick = {
               if (inputText.isNotBlank()) {
-                val text = inputText.trim()
+                val q = inputText.trim()
                 inputText = ""
-                onSendMessage(text)
+                onSendMessage(q)
               }
             },
-            enabled = inputText.isNotBlank(),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = IslamicGreen),
-            modifier = Modifier.testTag("assistant_send_btn")
+            modifier = Modifier.testTag("assistant_send_button"),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = IslamicGreen)
           ) {
-            Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Color.White)
+            Icon(Icons.Default.Send, contentDescription = "إرسال السؤال", tint = Color.White)
+          }
+
+          Spacer(modifier = Modifier.width(4.dp))
+
+          // Voice input mic
+          FilledIconButton(
+            onClick = {
+              try {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                  putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                  putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث بسؤالك الفقهي...")
+                }
+                speechLauncher.launch(intent)
+              } catch (_: Exception) {
+                // Speech recognition not available
+              }
+            },
+            modifier = Modifier.testTag("assistant_voice_mic_btn"),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = IslamicGold)
+          ) {
+            Icon(Icons.Default.Mic, contentDescription = "تحدث بصوتك", tint = Color.White)
           }
         }
       }

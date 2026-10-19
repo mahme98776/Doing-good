@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,7 +30,6 @@ import com.example.model.Ayah
 import com.example.model.Surah
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
-import com.example.ui.theme.QuranBorderLight
 import com.example.ui.theme.QuranPageBgLight
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,9 +42,22 @@ fun SurahReaderScreen(
   onBack: () -> Unit,
   onPlayAyah: (Surah, Int) -> Unit,
   onToggleBookmark: (Int, Int) -> Unit,
+  targetAyah: Int? = null,
   modifier: Modifier = Modifier
 ) {
   BackHandler { onBack() }
+
+  val listState = rememberLazyListState()
+
+  LaunchedEffect(targetAyah, verses) {
+    if (targetAyah != null && verses.isNotEmpty()) {
+      val targetIndex = verses.indexOfFirst { it.numberInSurah == targetAyah }
+      if (targetIndex >= 0) {
+        // +1 to account for the Surah decorative header card at index 0
+        listState.animateScrollToItem(targetIndex + 1)
+      }
+    }
+  }
 
   Scaffold(
     topBar = {
@@ -58,7 +71,7 @@ fun SurahReaderScreen(
               color = Color.White
             )
             Text(
-              text = "${surah.revelationType} • ${surah.numberOfAyahs} آيات",
+              text = "${surah.revelationType} • ${surah.numberOfAyahs} آيات • صفحة ${surah.pageNumber}",
               fontSize = 12.sp,
               color = IslamicGold
             )
@@ -95,6 +108,7 @@ fun SurahReaderScreen(
         }
       } else {
         LazyColumn(
+          state = listState,
           modifier = Modifier.fillMaxSize(),
           contentPadding = PaddingValues(16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -144,9 +158,11 @@ fun SurahReaderScreen(
           // Ayahs List
           items(verses, key = { "${it.surahNumber}:${it.numberInSurah}" }) { ayah ->
             val isBookmarked = bookmarkedAyahs.contains("${surah.number}:${ayah.numberInSurah}")
+            val isTarget = targetAyah != null && ayah.numberInSurah == targetAyah
             AyahCard(
               ayah = ayah,
               isBookmarked = isBookmarked,
+              isHighlighted = isTarget,
               onPlayClick = { onPlayAyah(surah, ayah.numberInSurah) },
               onBookmarkClick = { onToggleBookmark(surah.number, ayah.numberInSurah) }
             )
@@ -161,15 +177,22 @@ fun SurahReaderScreen(
 fun AyahCard(
   ayah: Ayah,
   isBookmarked: Boolean,
+  isHighlighted: Boolean = false,
   onPlayClick: () -> Unit,
   onBookmarkClick: () -> Unit
 ) {
   Card(
     modifier = Modifier
       .fillMaxWidth()
+      .then(
+        if (isHighlighted) Modifier.border(2.dp, IslamicGold, RoundedCornerShape(12.dp))
+        else Modifier
+      )
       .testTag("ayah_card_${ayah.numberInSurah}"),
     shape = RoundedCornerShape(12.dp),
-    colors = CardDefaults.cardColors(containerColor = Color.White),
+    colors = CardDefaults.cardColors(
+      containerColor = if (isHighlighted) IslamicGold.copy(alpha = 0.08f) else Color.White
+    ),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
   ) {
     Column(
@@ -180,38 +203,40 @@ fun AyahCard(
       // Verse Text
       Text(
         text = ayah.text,
-        fontSize = 22.sp,
-        fontWeight = FontWeight.Medium,
+        fontSize = 21.sp,
         lineHeight = 38.sp,
+        fontWeight = FontWeight.Normal,
         textAlign = TextAlign.Right,
-        color = Color(0xFF1B2E24),
+        color = Color(0xFF1B2E1D),
         modifier = Modifier.fillMaxWidth()
       )
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Bottom Row: Ayah number badge & actions
+      // Footer Actions
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Box(
-          modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(IslamicGreen.copy(alpha = 0.1f)),
-          contentAlignment = Alignment.Center
+        // Verse Number Badge
+        Surface(
+          shape = CircleShape,
+          color = if (isHighlighted) IslamicGold else IslamicGreen.copy(alpha = 0.1f),
+          modifier = Modifier.size(34.dp)
         ) {
-          Text(
-            text = "﴿${ayah.numberInSurah}﴾",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = IslamicGreen
-          )
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = "${ayah.numberInSurah}",
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (isHighlighted) Color.White else IslamicGreen
+            )
+          }
         }
 
         Row {
+          // Play Audio Button
           IconButton(onClick = onPlayClick) {
             Icon(
               imageVector = Icons.Default.PlayArrow,
@@ -219,10 +244,12 @@ fun AyahCard(
               tint = IslamicGreen
             )
           }
+
+          // Bookmark Button
           IconButton(onClick = onBookmarkClick) {
             Icon(
               imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-              contentDescription = "حفظ علامة",
+              contentDescription = if (isBookmarked) "إزالة الإشارة المرجعية" else "إضافة إشارة مرجعية",
               tint = if (isBookmarked) IslamicGold else Color.Gray
             )
           }

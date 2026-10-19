@@ -128,8 +128,33 @@ object QuranRepository {
     Surah(114, "النَّاس", "An-Nas", "مكية", 6, 604)
   )
 
+  data class AyahSearchResult(
+    val surahNumber: Int,
+    val surahNameArabic: String,
+    val ayahNumber: Int,
+    val ayahText: String
+  )
+
+  private data class IndexedAyah(
+    val surahNumber: Int,
+    val surahNameArabic: String,
+    val ayahNumber: Int,
+    val ayahText: String,
+    val normalizedText: String
+  )
+
   private val surahVersesCache = mutableMapOf<Int, List<Ayah>>()
+  private val indexedAyahsList = mutableListOf<IndexedAyah>()
   private var isFullDataLoaded = false
+
+  fun normalizeArabic(text: String): String {
+    var t = text.replace(Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\uFE70-\\uFEFC\\uFEFF]"), "")
+    t = t.replace(Regex("[أإآٱ]"), "ا")
+    t = t.replace("ة", "ه")
+    t = t.replace("ى", "ي")
+    t = t.replace("ـ", "")
+    return t.trim()
+  }
 
   suspend fun ensureAllSurahsLoaded(context: Context) = withContext(Dispatchers.IO) {
     if (isFullDataLoaded) return@withContext
@@ -142,13 +167,24 @@ object QuranRepository {
       for (i in 0 until jsonArray.length()) {
         val sObj = jsonArray.getJSONObject(i)
         val sNumber = sObj.getInt("number")
+        val sName = surahsList.find { it.number == sNumber }?.nameArabic ?: "سورة $sNumber"
         val ayahsArray = sObj.getJSONArray("ayahs")
         val ayahs = mutableListOf<Ayah>()
         for (j in 0 until ayahsArray.length()) {
           val aObj = ayahsArray.getJSONObject(j)
           val num = aObj.getInt("number")
           val text = aObj.getString("text")
-          ayahs.add(Ayah(numberInSurah = num, text = text, surahNumber = sNumber))
+          val ayah = Ayah(numberInSurah = num, text = text, surahNumber = sNumber)
+          ayahs.add(ayah)
+          indexedAyahsList.add(
+            IndexedAyah(
+              surahNumber = sNumber,
+              surahNameArabic = sName,
+              ayahNumber = num,
+              ayahText = text,
+              normalizedText = normalizeArabic(text)
+            )
+          )
         }
         surahVersesCache[sNumber] = ayahs
       }
@@ -156,9 +192,43 @@ object QuranRepository {
     } catch (_: Exception) {
       // Fallback: cache Juz Amma samples
       for (num in listOf(1, 112, 113, 114)) {
-        surahVersesCache[num] = JuzAmmaTextProvider.getSampleAyahs(num)
+        val samples = JuzAmmaTextProvider.getSampleAyahs(num)
+        val sName = surahsList.find { it.number == num }?.nameArabic ?: "سورة $num"
+        surahVersesCache[num] = samples
+        for (a in samples) {
+          indexedAyahsList.add(
+            IndexedAyah(
+              surahNumber = num,
+              surahNameArabic = sName,
+              ayahNumber = a.numberInSurah,
+              ayahText = a.text,
+              normalizedText = normalizeArabic(a.text)
+            )
+          )
+        }
       }
     }
+  }
+
+  fun searchAyahs(query: String, maxResults: Int = 100): List<AyahSearchResult> {
+    val cleanQuery = normalizeArabic(query)
+    if (cleanQuery.isBlank() || cleanQuery.length < 2) return emptyList()
+
+    val results = mutableListOf<AyahSearchResult>()
+    for (item in indexedAyahsList) {
+      if (item.normalizedText.contains(cleanQuery)) {
+        results.add(
+          AyahSearchResult(
+            surahNumber = item.surahNumber,
+            surahNameArabic = item.surahNameArabic,
+            ayahNumber = item.ayahNumber,
+            ayahText = item.ayahText
+          )
+        )
+        if (results.size >= maxResults) break
+      }
+    }
+    return results
   }
 
   suspend fun getVersesForSurah(context: Context, surahNumber: Int): List<Ayah> = withContext(Dispatchers.IO) {

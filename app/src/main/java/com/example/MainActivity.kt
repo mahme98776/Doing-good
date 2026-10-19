@@ -59,6 +59,8 @@ fun MainAppContent(viewModel: QuranViewModel) {
   val currentVerses by viewModel.currentVerses.collectAsStateWithLifecycle()
   val isLoadingVerses by viewModel.isLoadingVerses.collectAsStateWithLifecycle()
   val bookmarkedAyahs by viewModel.bookmarkedAyahs.collectAsStateWithLifecycle()
+  val targetAyahNumber by viewModel.targetAyahNumber.collectAsStateWithLifecycle()
+  val isAiVoiceEnabled by viewModel.isAiVoiceEnabled.collectAsStateWithLifecycle()
 
   val prayerTimes by viewModel.prayerTimes.collectAsStateWithLifecycle()
   val userLocation by viewModel.userLocation.collectAsStateWithLifecycle()
@@ -67,6 +69,7 @@ fun MainAppContent(viewModel: QuranViewModel) {
   val quranPlayerState by viewModel.quranPlayerState.collectAsStateWithLifecycle()
   val adhanPlayerState by viewModel.adhanPlayerState.collectAsStateWithLifecycle()
   val qiblaState by viewModel.qiblaState.collectAsStateWithLifecycle()
+  val minuteOffsets by viewModel.minuteOffsets.collectAsStateWithLifecycle()
 
   val azkarList by viewModel.azkarList.collectAsStateWithLifecycle()
   val currentCategory by viewModel.azkarCategory.collectAsStateWithLifecycle()
@@ -109,6 +112,7 @@ fun MainAppContent(viewModel: QuranViewModel) {
       verses = currentVerses,
       isLoading = isLoadingVerses,
       bookmarkedAyahs = bookmarkedAyahs,
+      targetAyah = targetAyahNumber,
       onBack = { viewModel.closeSurahReader() },
       onPlayAyah = { surah, ayahNum -> viewModel.playAyahAudio(surah, ayahNum) },
       onToggleBookmark = { sNum, aNum -> viewModel.toggleBookmark(sNum, aNum) }
@@ -316,7 +320,9 @@ fun MainAppContent(viewModel: QuranViewModel) {
               onPlaySurah = { surah ->
                 viewModel.openSurah(surah)
                 viewModel.playAyahAudio(surah, 1)
-              }
+              },
+              onAyahClick = { sNum, aNum -> viewModel.openSurahAtAyah(sNum, aNum) },
+              onSearchAyahs = { query -> viewModel.searchAyahs(query) }
             )
           }
           AppTab.PRAYERS -> {
@@ -327,7 +333,11 @@ fun MainAppContent(viewModel: QuranViewModel) {
               adhanPlayerState = adhanPlayerState,
               onRefreshLocation = { viewModel.refreshLocation() },
               onMethodChange = { viewModel.setCalculationMethod(it) },
-              onToggleAdhan = { viewModel.toggleAdhanPlayPause() }
+              onToggleAdhan = { viewModel.toggleAdhanPlayPause() },
+              onSelectCity = { viewModel.selectPredefinedCity(it) },
+              minuteOffsets = minuteOffsets,
+              onAdjustOffset = { name, delta -> viewModel.adjustPrayerOffset(name, delta) },
+              onResetOffsets = { viewModel.resetPrayerOffsets() }
             )
           }
           AppTab.QIBLA -> {
@@ -370,6 +380,7 @@ fun MainAppContent(viewModel: QuranViewModel) {
     aiMessages = aiMessages,
     isThinking = isAiThinking,
     isTtsSpeaking = isTtsSpeaking,
+    isVoiceEnabled = isAiVoiceEnabled,
     onDismiss = {
       isAssistantDialogOpen = false
       viewModel.ttsManager.stop()
@@ -380,6 +391,7 @@ fun MainAppContent(viewModel: QuranViewModel) {
       }
     },
     onStopTts = { viewModel.ttsManager.stop() },
-    onSpeakText = { text -> viewModel.ttsManager.speak(text) }
+    onSpeakText = { text -> viewModel.toggleSpeakMessage(text) },
+    onToggleVoice = { viewModel.toggleAiVoice() }
   )
 }
