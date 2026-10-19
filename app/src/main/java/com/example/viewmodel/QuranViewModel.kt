@@ -68,6 +68,9 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val _isLoadingVerses = MutableStateFlow(false)
   val isLoadingVerses: StateFlow<Boolean> = _isLoadingVerses.asStateFlow()
 
+  private val _readerFontSize = MutableStateFlow(22f)
+  val readerFontSize: StateFlow<Float> = _readerFontSize.asStateFlow()
+
   private val _bookmarkedAyahs = MutableStateFlow<Set<String>>(emptySet())
   val bookmarkedAyahs: StateFlow<Set<String>> = _bookmarkedAyahs.asStateFlow()
 
@@ -132,6 +135,17 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
         recalculatePrayers()
       }
     }
+    audioPlayerManager.onSurahCompleted = { finishedSurah ->
+      if (finishedSurah.number < 114) {
+        val nextSurah = QuranRepository.getSurahByNumber(finishedSurah.number + 1)
+        if (nextSurah != null) {
+          openSurah(nextSurah)
+          playAyahAudio(nextSurah, 1)
+        }
+      } else {
+        audioPlayerManager.stopAudio()
+      }
+    }
     startPrayerCountdownTimer()
   }
 
@@ -163,6 +177,42 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun searchAyahs(query: String) = QuranRepository.searchAyahs(query)
+
+  fun increaseFontSize() {
+    if (_readerFontSize.value < 38f) {
+      _readerFontSize.value = _readerFontSize.value + 2f
+    }
+  }
+
+  fun decreaseFontSize() {
+    if (_readerFontSize.value > 16f) {
+      _readerFontSize.value = _readerFontSize.value - 2f
+    }
+  }
+
+  fun nextSurah() {
+    val current = _selectedSurah.value ?: return
+    if (current.number < 114) {
+      val next = QuranRepository.getSurahByNumber(current.number + 1)
+      if (next != null) {
+        openSurah(next)
+      }
+    }
+  }
+
+  fun previousSurah() {
+    val current = _selectedSurah.value ?: return
+    if (current.number > 1) {
+      val prev = QuranRepository.getSurahByNumber(current.number - 1)
+      if (prev != null) {
+        openSurah(prev)
+      }
+    }
+  }
+
+  fun setPlaybackMode(mode: com.example.audio.PlaybackMode) {
+    audioPlayerManager.setPlaybackMode(mode)
+  }
 
   fun closeSurahReader() {
     _selectedSurah.value = null

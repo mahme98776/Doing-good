@@ -61,6 +61,7 @@ fun MainAppContent(viewModel: QuranViewModel) {
   val bookmarkedAyahs by viewModel.bookmarkedAyahs.collectAsStateWithLifecycle()
   val targetAyahNumber by viewModel.targetAyahNumber.collectAsStateWithLifecycle()
   val isAiVoiceEnabled by viewModel.isAiVoiceEnabled.collectAsStateWithLifecycle()
+  val readerFontSize by viewModel.readerFontSize.collectAsStateWithLifecycle()
 
   val prayerTimes by viewModel.prayerTimes.collectAsStateWithLifecycle()
   val userLocation by viewModel.userLocation.collectAsStateWithLifecycle()
@@ -112,10 +113,18 @@ fun MainAppContent(viewModel: QuranViewModel) {
       verses = currentVerses,
       isLoading = isLoadingVerses,
       bookmarkedAyahs = bookmarkedAyahs,
+      playerState = quranPlayerState,
+      fontSize = readerFontSize,
       targetAyah = targetAyahNumber,
       onBack = { viewModel.closeSurahReader() },
       onPlayAyah = { surah, ayahNum -> viewModel.playAyahAudio(surah, ayahNum) },
-      onToggleBookmark = { sNum, aNum -> viewModel.toggleBookmark(sNum, aNum) }
+      onTogglePlayPause = { viewModel.toggleAudioPlayPause() },
+      onToggleBookmark = { sNum, aNum -> viewModel.toggleBookmark(sNum, aNum) },
+      onNextSurah = { viewModel.nextSurah() },
+      onPreviousSurah = { viewModel.previousSurah() },
+      onIncreaseFontSize = { viewModel.increaseFontSize() },
+      onDecreaseFontSize = { viewModel.decreaseFontSize() },
+      onSetPlaybackMode = { viewModel.setPlaybackMode(it) }
     )
   } else {
     Scaffold(

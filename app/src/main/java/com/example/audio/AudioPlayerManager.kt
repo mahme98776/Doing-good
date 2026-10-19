@@ -31,6 +31,12 @@ val availableReciters = listOf(
   Reciter("sudais", "عبد الرحمن السديس", "Abdurrahmaan_As-Sudais_192kbps")
 )
 
+enum class PlaybackMode(val title: String) {
+  SINGLE_AYAH("آية واحدة"),
+  FULL_SURAH("السورة كاملة"),
+  CONTINUOUS("تلاوة مستمرة")
+}
+
 data class QuranPlayerState(
   val isPlaying: Boolean = false,
   val isBuffering: Boolean = false,
@@ -38,6 +44,7 @@ data class QuranPlayerState(
   val currentAyahNumber: Int = 1,
   val totalAyahsInSurah: Int = 7,
   val selectedReciter: Reciter = availableReciters[0],
+  val playbackMode: PlaybackMode = PlaybackMode.FULL_SURAH,
   val currentPositionMs: Int = 0,
   val durationMs: Int = 0,
   val errorMessage: String? = null
@@ -51,6 +58,12 @@ class AudioPlayerManager(private val context: Context) {
 
   private val _state = MutableStateFlow(QuranPlayerState())
   val state: StateFlow<QuranPlayerState> = _state.asStateFlow()
+
+  var onSurahCompleted: ((Surah) -> Unit)? = null
+
+  fun setPlaybackMode(mode: PlaybackMode) {
+    _state.value = _state.value.copy(playbackMode = mode)
+  }
 
   fun setReciter(reciter: Reciter) {
     _state.value = _state.value.copy(selectedReciter = reciter)
@@ -153,10 +166,24 @@ class AudioPlayerManager(private val context: Context) {
   }
 
   private fun onAyahCompleted(surah: Surah, ayahNumber: Int) {
-    if (ayahNumber < surah.numberOfAyahs) {
-      playAyah(surah, ayahNumber + 1)
-    } else {
-      stopAudio()
+    when (_state.value.playbackMode) {
+      PlaybackMode.SINGLE_AYAH -> {
+        stopAudio()
+      }
+      PlaybackMode.FULL_SURAH -> {
+        if (ayahNumber < surah.numberOfAyahs) {
+          playAyah(surah, ayahNumber + 1)
+        } else {
+          stopAudio()
+        }
+      }
+      PlaybackMode.CONTINUOUS -> {
+        if (ayahNumber < surah.numberOfAyahs) {
+          playAyah(surah, ayahNumber + 1)
+        } else {
+          onSurahCompleted?.invoke(surah)
+        }
+      }
     }
   }
 

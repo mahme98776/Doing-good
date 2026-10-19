@@ -38,16 +38,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-          cache: 'gradle'
 
-      - name: Ensure Gradle Wrapper Executable
-        run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-          else
-            gradle wrapper
-            chmod +x ./gradlew
-          fi
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare Environment File (.env)
         run: |
@@ -61,14 +54,16 @@ jobs:
 
       - name: Configure Keystore for Signing
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > my-upload-key.jks
-          elif [ -f debug.keystore ]; then
-            cp debug.keystore my-upload-key.jks
-          else
-            keytool -genkey -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android,O=Android,C=US"
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
           fi
-          cp my-upload-key.jks debug.keystore
+          if [ ! -f debug.keystore ]; then
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          cp debug.keystore my-upload-key.jks
+
+      - name: Ensure Gradlew Executable
+        run: chmod +x ./gradlew
 
       - name: Build Release APK and App Bundle
         env:
@@ -79,6 +74,10 @@ jobs:
           ./gradlew assembleRelease bundleRelease --stacktrace
 
       - name: Build Debug APK as Backup
+        env:
+          KEYSTORE_PATH: my-upload-key.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
         run: |
           ./gradlew assembleDebug --stacktrace
 
@@ -123,21 +122,14 @@ jobs:
           tag_name: ${{ steps.release_info.outputs.tag_name }}
           name: "إصدار تطبيق القرآن الكريم والقبلة ${{ steps.release_info.outputs.tag_name }}"
           body: |
-            ## 📱 إصدار تطبيق القرآن الكريم ومواقيت الصلاة والأذان الشرعي
-
-            ### ✨ ما يتضمنه هذا الإصدار:
-            - **المصحف الشريف كاملاً (114 سورة و 6236 آية بالرسم العثماني المعتمد)** بدون الحاجة للإنترنت.
-            - **مشغل التلاوات الصوتية** بصوت مشاهير القراء (الشيخ الحصري، المنشاوي، عبد الباسط، العفاسي، المعيقلي).
-            - **خدمة الموقع والمواقيت الفلكية الدقيقة (`LocationService`)** مع حساب الصلوات والشروق والعد التنازلي.
-            - **الأذان الشرعي الشريف بصوت شيخ المؤذنين بالحرم المكي (علي ملا)** مع الإشعارات الدقيقة.
-            - **المساعد الإسلامي الذكي والصوتي** لإخراج الفتاوى الشرعية وأحكام التجويد بالدليل المعتمد أولاً.
-            - **بوصلة القبلة التفاعلية** المباشرة باتجاه الكعبة المشرفة.
-            - **حصن المسلم والأذكار والسبحة الإلكترونية**.
-
-            ### 📦 ملفات التثبيت المرفقة:
-            - `Quran-App-Release.apk`: ملف التثبيت المباشر على الهاتف (جاهز للاستخدام).
-            - `Quran-App-Debug.apk`: نسخة تجريبية سريعة.
-            - `Quran-App-Release.aab`: حزمة النشر لمتجر جوجل بلاي (Android App Bundle).
+            ## 📱 تطبيق القرآن الكريم ومواقيت الصلاة والأذان الشرعي
+            - المصحف الشريف كاملاً (114 سورة بالرسم العثماني مرتبة حسب المصحف).
+            - تلاوات صوتية لمشاهير القراء مع خيارات تلاوة آية أو سورة أو تلاوة مستمرة.
+            - التنقل السريع بين السور السابقة والتالية وتكبير وتصغير الخط.
+            - خاصية التمرير التلقائي السلس مع التحكم في السرعة.
+            - مواقيت الصلاة الفلكية الدقيقة بنظام Meeus والأذان الشرعي.
+            - المساعد الإسلامي الفقهي الذكي مع إمكانية كتم أو تشغيل الصوت.
+            - حقوق النشر محفوظة لمحمد سليمة - المكان: فكرية.
           files: |
             release-artifacts/Quran-App-Release.apk
             release-artifacts/Quran-App-Debug.apk
