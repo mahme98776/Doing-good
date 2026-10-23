@@ -9,15 +9,19 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
-      create_release:
-        description: 'Create a GitHub Release draft or published release'
-        required: false
-        type: boolean
-        default: true
       release_tag:
-        description: 'Tag name for release (e.g. v1.0.0)'
+        description: 'رقم الإصدار (Release Tag e.g. v1.0.0)'
         required: false
         default: 'v1.0.0'
+      release_title:
+        description: 'عنوان الإصدار (Release Title)'
+        required: false
+        default: 'إصدار تطبيق القرآن الكريم والقبلة'
+      create_release:
+        description: 'إنشاء صفحة إصدار في GitHub Release مع إرفاق الـ APK'
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -52,20 +56,21 @@ jobs:
             echo "GEMINI_API_KEY=MY_GEMINI_API_KEY" > .env
           fi
 
-      - name: Configure Keystore for Signing
+      - name: Configure Keystores for Signing
         run: |
+          WORKSPACE_DIR="${{ github.workspace }}"
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore "$WORKSPACE_DIR/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           if [ ! -f my-upload-key.jks ]; then
-            keytool -genkeypair -v -keystore my-upload-key.jks -storepass android -alias upload -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Release,O=Android,C=US"
+            keytool -genkeypair -v -keystore "$WORKSPACE_DIR/my-upload-key.jks" -storepass android -alias upload -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Release,O=Android,C=US"
           fi
           mkdir -p app
-          cp -f debug.keystore app/debug.keystore 2>/dev/null || true
-          cp -f my-upload-key.jks app/my-upload-key.jks 2>/dev/null || true
+          cp -f "$WORKSPACE_DIR/debug.keystore" app/debug.keystore 2>/dev/null || true
+          cp -f "$WORKSPACE_DIR/my-upload-key.jks" app/my-upload-key.jks 2>/dev/null || true
 
       - name: Ensure Gradlew Executable
         run: |
@@ -78,7 +83,7 @@ jobs:
 
       - name: Build Release APK and App Bundle
         env:
-          KEYSTORE_PATH: my-upload-key.jks
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: android
           KEY_PASSWORD: android
         run: |
@@ -90,7 +95,7 @@ jobs:
 
       - name: Build Debug APK as Backup
         env:
-          KEYSTORE_PATH: my-upload-key.jks
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: android
           KEY_PASSWORD: android
         run: |
@@ -100,60 +105,84 @@ jobs:
             gradle assembleDebug --stacktrace
           fi
 
-      - name: Locate and Rename Artifacts
-        id: locate_artifacts
+      - name: Determine Release Information
+        id: release_info
         run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            TAG_NAME="${{ github.event.inputs.release_tag }}"
+          else
+            TAG_NAME="v1.0.${{ github.run_number }}"
+          fi
+          
+          if [ -n "${{ github.event.inputs.release_title }}" ]; then
+            RELEASE_TITLE="${{ github.event.inputs.release_title }} $TAG_NAME"
+          else
+            RELEASE_TITLE="إصدار تطبيق القرآن الكريم والقبلة $TAG_NAME"
+          fi
+          
+          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "release_title=$RELEASE_TITLE" >> $GITHUB_OUTPUT
+
+      - name: Collect and Name Release Artifacts
+        run: |
+          TAG="${{ steps.release_info.outputs.tag_name }}"
           mkdir -p release-artifacts
-          if compgen -G "app/build/outputs/apk/release/*.apk" > /dev/null; then
-            cp app/build/outputs/apk/release/*.apk release-artifacts/Quran-App-Release.apk
-          fi
-          if compgen -G "app/build/outputs/apk/debug/*.apk" > /dev/null; then
-            cp app/build/outputs/apk/debug/*.apk release-artifacts/Quran-App-Debug.apk
-          fi
-          if compgen -G "app/build/outputs/bundle/release/*.aab" > /dev/null; then
-            cp app/build/outputs/bundle/release/*.aab release-artifacts/Quran-App-Release.aab
-          fi
+          
+          # Find and copy release APK
+          find app/build/outputs/apk/release -name "*.apk" -exec cp {} "release-artifacts/Quran-App-Release-$TAG.apk" \; 2>/dev/null || true
+          
+          # Find and copy debug APK
+          find app/build/outputs/apk/debug -name "*.apk" -exec cp {} "release-artifacts/Quran-App-Debug-$TAG.apk" \; 2>/dev/null || true
+          
+          # Find and copy release AAB (for Google Play Store)
+          find app/build/outputs/bundle/release -name "*.aab" -exec cp {} "release-artifacts/Quran-App-Release-$TAG.aab" \; 2>/dev/null || true
+          
+          echo "=== Collected Artifacts ==="
           ls -lh release-artifacts/
 
-      - name: Upload Build Artifacts
+      - name: Upload Build Artifacts to Workflow Run
         uses: actions/upload-artifact@v4
         with:
           name: quran-app-build-outputs
           path: release-artifacts/*
           retention-days: 30
 
-      - name: Determine Release Tag
-        id: release_info
-        run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG_NAME="${GITHUB_REF#refs/tags/}"
-          elif [ "${{ github.event.inputs.release_tag }}" != "" ]; then
-            TAG_NAME="${{ github.event.inputs.release_tag }}"
-          else
-            TAG_NAME="v1.0.${{ github.run_number }}"
-          fi
-          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
-
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.create_release == 'true' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release_info.outputs.tag_name }}
-          name: "إصدار تطبيق القرآن الكريم والقبلة ${{ steps.release_info.outputs.tag_name }}"
+          name: ${{ steps.release_info.outputs.release_title }}
           body: |
-            ## 📱 تطبيق القرآن الكريم ومواقيت الصلاة والأذان الشرعي
-            - المصحف الشريف كاملاً (114 سورة بالرسم العثماني مرتبة حسب المصحف).
-            - تلاوات صوتية لمشاهير القراء مع خيارات تلاوة آية أو سورة أو تلاوة مستمرة.
-            - التنقل السريع بين السور السابقة والتالية وتكبير وتصغير الخط.
-            - خاصية التمرير التلقائي السلس مع التحكم في السرعة.
-            - نسخ الآيات بالتوثيق الكامل وتفسير الآيات (الميسر، السعدي، ابن كثير).
-            - مواقيت الصلاة الفلكية الدقيقة بنظام Meeus والأذان الشرعي.
-            - المساعد الإسلامي الفقهي الذكي مع إمكانية كتم أو تشغيل الصوت.
-            - حقوق النشر محفوظة لمحمد سليمة - المكان: فكرية.
-          files: |
-            release-artifacts/Quran-App-Release.apk
-            release-artifacts/Quran-App-Debug.apk
-            release-artifacts/Quran-App-Release.aab
+            ## 📖 تطبيق القرآن الكريم والقبلة ومواقيت الصلاة والأذان الشرعي (${{ steps.release_info.outputs.tag_name }})
+            
+            الحمد لله والصلاة والسلام على رسول الله، تم إصدار هذه النسخة من التطبيق الإسلامي الشامل.
+
+            ### ✨ جديد هذا الإصدار والمميزات الرئيسية:
+            - **المصحف الشريف بالرسم العثماني:** 114 سورة كاملة مع فهرس وترتيب المصحف الشريف.
+            - **تلوين أحكام التجويد تلقائياً:** المد (أحمر)، الغنة والإخفاء (أخضر)، القلقلة (أزرق)، الحروف الصامتة (رمادي).
+            - **نظام تخصيص الألوان الموحد (RGB):** 3 مساطر للأحمر والأخضر والأزرق مع عداد رقمي، وتوحيد لون الخلفية ولون الخط في كامل التطبيق.
+            - **التحكم بحجم الخط:** أزرار تكبير وتصغير سريعة ومريحة للنظر.
+            - **مواقيت الصلاة الفلكية الدقيقة:** حساب دقيق بحسب الموقع الجغرافي ونظام إشعارات وتنبيهات بالأذان عبر (WorkManager).
+            - **بوصلة القبلة الذكية:** تحديد اتجاه الكعبة المشرفة بمستشعرات الجهاز.
+            - **المساعد الإسلامي الذكي بالصوت والنص:** إجابات شرعية موثقة بالأدلة من الكتاب والسنة وأقوال المذاهب الأربعة مع التعرف على الصوت.
+            - **التفاسير المعتمدة:** تفسير ابن كثير، السعدي، الجلالين، والميسر.
+            - **أذكار المسلم والمسبحة الإلكترونية:** أذكار الصباح والمساء وردود فعل اهتزازية.
+            - **أيقونة إسلامية فاخرة جديدة ثلاثية الأبعاد.**
+
+            ---
+            ### 📥 ملفات التثبيت المرفقة:
+            - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.apk`: نسخة الـ Release النهائية الجاهزة للتثبيت المباشر على الهاتف.
+            - `Quran-App-Debug-${{ steps.release_info.outputs.tag_name }}.apk`: نسخة الـ Debug للاختبار والتطوير.
+            - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.aab`: ملف حزمة التطبيق (Android App Bundle) للرفع إلى متجر Google Play.
+
+            ---
+            **حفظ جميع حقوق النشر لمحمد سليمة - المكان: فكرية.**
+            *هذا العمل صدقة جارية ووقف لوجه الله تعالى.*
+          files: release-artifacts/*
+          fail_on_unmatched_files: false
           draft: false
           prerelease: false
         env:
