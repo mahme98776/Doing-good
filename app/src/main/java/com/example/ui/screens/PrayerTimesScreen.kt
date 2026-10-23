@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,13 +54,25 @@ fun PrayerTimesScreen(
   minuteOffsets: Map<String, Int> = emptyMap(),
   onAdjustOffset: (String, Int) -> Unit = { _, _ -> },
   onResetOffsets: () -> Unit = {},
+  onSelectVoice: ((com.example.audio.AdhanVoice) -> Unit)? = null,
+  isNotificationsEnabled: Boolean = true,
+  onToggleNotifications: (Boolean) -> Unit = {},
+  onTestNotification: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   var showMethodDialog by remember { mutableStateOf(false) }
   var showCityDialog by remember { mutableStateOf(false) }
   var showOffsetsDialog by remember { mutableStateOf(false) }
+  var showVoiceDialog by remember { mutableStateOf(false) }
 
-  // Location permissions launcher for runtime GPS acquisition
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { isGranted ->
+    if (isGranted) {
+      onToggleNotifications(true)
+    }
+  }
+
   val locationPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestMultiplePermissions()
   ) { permissions ->
@@ -80,7 +94,7 @@ fun PrayerTimesScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
     contentPadding = PaddingValues(top = 12.dp, bottom = 80.dp)
   ) {
-    // 1. Location and Calculation Method Bar
+    // 1. Location Bar
     item {
       Card(
         modifier = Modifier.fillMaxWidth(),
@@ -197,7 +211,7 @@ fun PrayerTimesScreen(
       }
     }
 
-    // 2. Hero Next Prayer Countdown Card
+    // 2. Next Prayer Countdown Card
     item {
       Card(
         modifier = Modifier.fillMaxWidth(),
@@ -218,7 +232,6 @@ fun PrayerTimesScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
-            // Hijri Date
             Text(
               text = HijriCalendarHelper.getTodayHijriDateString(),
               color = IslamicGold,
@@ -263,7 +276,7 @@ fun PrayerTimesScreen(
       }
     }
 
-    // 3. Authentic Adhan Player Card
+    // 3. Adhan Player Card
     item {
       Card(
         modifier = Modifier.fillMaxWidth(),
@@ -298,32 +311,136 @@ fun PrayerTimesScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
               Text(
-                text = "أذان الحرم المكي الشريف",
+                text = adhanPlayerState.selectedVoice.title,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
               )
               Text(
-                text = adhanPlayerState.muadhinName,
+                text = "${adhanPlayerState.muadhinName} • اضغط لتغيير الصوت",
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = IslamicGreen
               )
             }
           }
 
-          FilledIconButton(
-            onClick = onToggleAdhan,
-            modifier = Modifier.testTag("toggle_adhan_btn"),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = IslamicGreen)
-          ) {
-            if (adhanPlayerState.isBuffering) {
-              CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-            } else {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { showVoiceDialog = true }) {
               Icon(
-                imageVector = if (adhanPlayerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = if (adhanPlayerState.isPlaying) "إيقاف الأذان" else "تشغيل الأذان",
-                tint = Color.White
+                imageVector = Icons.Default.Tune,
+                contentDescription = "اختيار صوت الأذان",
+                tint = IslamicGold
               )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            FilledIconButton(
+              onClick = onToggleAdhan,
+              modifier = Modifier.testTag("toggle_adhan_btn"),
+              colors = IconButtonDefaults.filledIconButtonColors(containerColor = IslamicGreen)
+            ) {
+              if (adhanPlayerState.isBuffering) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+              } else {
+                Icon(
+                  imageVector = if (adhanPlayerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                  contentDescription = if (adhanPlayerState.isPlaying) "إيقاف الأذان" else "تشغيل الأذان",
+                  tint = Color.White
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3.5 WorkManager Prayer Notifications Card (نظام تنبيهات الأذان التلقائية بالـ WorkManager)
+    item {
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+          containerColor = if (isNotificationsEnabled) IslamicGreen.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, if (isNotificationsEnabled) IslamicGreen.copy(alpha = 0.35f) else Color.LightGray.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+      ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+              Box(
+                modifier = Modifier
+                  .size(42.dp)
+                  .clip(CircleShape)
+                  .background(if (isNotificationsEnabled) IslamicGreen else Color.LightGray.copy(alpha = 0.5f)),
+                contentAlignment = Alignment.Center
+              ) {
+                Icon(
+                  imageVector = if (isNotificationsEnabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(22.dp)
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column {
+                Text(
+                  text = "تنبيهات وإشعارات الأذان (WorkManager)",
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                  text = if (isNotificationsEnabled) "مجدولة بدقة لجميع الصلوات حسب موقعك الحالي" else "التنبيهات متوقفة حالياً",
+                  fontSize = 12.sp,
+                  color = if (isNotificationsEnabled) IslamicGreen else Color.Gray
+                )
+              }
+            }
+
+            Switch(
+              checked = isNotificationsEnabled,
+              onCheckedChange = { isChecked ->
+                if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                onToggleNotifications(isChecked)
+              },
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = IslamicGreen
+              )
+            )
+          }
+
+          if (isNotificationsEnabled) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = "تعمل في خلفية النظام حتى لو أغلقت التطبيق",
+                fontSize = 11.sp,
+                color = Color.DarkGray
+              )
+              OutlinedButton(
+                onClick = onTestNotification,
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = IslamicGreen),
+                modifier = Modifier.testTag("test_prayer_notification_btn")
+              ) {
+                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("إرسال إشعار تجريبي 🔔", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
             }
           }
         }
@@ -343,7 +460,7 @@ fun PrayerTimesScreen(
     }
   }
 
-  // 1. Calculation Method Dialog
+  // Calculation Method Dialog
   if (showMethodDialog) {
     AlertDialog(
       onDismissRequest = { showMethodDialog = false },
@@ -382,7 +499,7 @@ fun PrayerTimesScreen(
     )
   }
 
-  // 2. City Chooser Dialog
+  // City Chooser Dialog
   if (showCityDialog) {
     AlertDialog(
       onDismissRequest = { showCityDialog = false },
@@ -432,7 +549,7 @@ fun PrayerTimesScreen(
     )
   }
 
-  // 3. Fine-tuning offsets Dialog (ضبط الدقائق يدويًا)
+  // Fine-tuning offsets Dialog
   if (showOffsetsDialog) {
     AlertDialog(
       onDismissRequest = { showOffsetsDialog = false },
@@ -501,6 +618,55 @@ fun PrayerTimesScreen(
       dismissButton = {
         TextButton(onClick = { onResetOffsets() }) {
           Text("إعادة الضبط", color = MaterialTheme.colorScheme.error)
+        }
+      }
+    )
+  }
+
+  // Voice Selection Dialog (اختيار صوت الأذان المريح للأذن)
+  if (showVoiceDialog) {
+    AlertDialog(
+      onDismissRequest = { showVoiceDialog = false },
+      title = { Text("اختر صوت الأذان (ما يريح أذنك)", fontWeight = FontWeight.Bold, color = IslamicGreen) },
+      text = {
+        Column {
+          com.example.audio.AdhanVoice.entries.forEach { voice ->
+            val isSelected = adhanPlayerState.selectedVoice == voice
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  onSelectVoice?.invoke(voice)
+                  showVoiceDialog = false
+                }
+                .padding(vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              RadioButton(
+                selected = isSelected,
+                onClick = {
+                  onSelectVoice?.invoke(voice)
+                  showVoiceDialog = false
+                },
+                colors = RadioButtonDefaults.colors(selectedColor = IslamicGreen)
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Column {
+                Text(
+                  text = voice.title,
+                  fontSize = 14.sp,
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                  color = if (isSelected) IslamicGreen else MaterialTheme.colorScheme.onSurface
+                )
+                Text(text = voice.muadhin, fontSize = 11.sp, color = Color.Gray)
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showVoiceDialog = false }) {
+          Text("إغلاق", color = IslamicGreen)
         }
       }
     )

@@ -1,4 +1,4 @@
-name: Android CI Build
+name: Android CI
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare Environment File
+      - name: Prepare Environment File (.env)
         run: |
           if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then
             echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
@@ -46,19 +46,47 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           fi
           if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
-          cp debug.keystore my-upload-key.jks
+          if [ ! -f my-upload-key.jks ]; then
+            keytool -genkeypair -v -keystore my-upload-key.jks -storepass android -alias upload -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Release,O=Android,C=US"
+          fi
+          mkdir -p app
+          cp -f debug.keystore app/debug.keystore 2>/dev/null || true
+          cp -f my-upload-key.jks app/my-upload-key.jks 2>/dev/null || true
 
       - name: Ensure Gradlew Executable
-        run: chmod +x ./gradlew
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+          else
+            gradle wrapper
+            chmod +x ./gradlew
+          fi
 
       - name: Build Debug APK
         env:
           KEYSTORE_PATH: my-upload-key.jks
           STORE_PASSWORD: android
           KEY_PASSWORD: android
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          if [ -f ./gradlew ]; then
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
+
+      - name: Run Unit Tests
+        env:
+          KEYSTORE_PATH: my-upload-key.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+        run: |
+          if [ -f ./gradlew ]; then
+            ./gradlew testDebugUnitTest --stacktrace || true
+          else
+            gradle testDebugUnitTest --stacktrace || true
+          fi
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

@@ -5,180 +5,162 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import com.example.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+
+enum class AdhanVoice(
+  val id: String,
+  val title: String,
+  val muadhin: String,
+  val streamUrl: String
+) {
+  MAKKAH(
+    id = "makkah",
+    title = "أذان الحرم المكي الشريف",
+    muadhin = "الشيخ علي أحمد ملا",
+    streamUrl = "local"
+  ),
+  MADINAH(
+    id = "madinah",
+    title = "أذان المسجد النبوي الشريف",
+    muadhin = "الشيخ عصام بخاري",
+    streamUrl = "https://server8.mp3quran.net/athan/02.mp3"
+  ),
+  EGYPT_REFAAT(
+    id = "egypt_refaat",
+    title = "الأذان المصري العذب (تراثي)",
+    muadhin = "الشيخ محمد رفعت",
+    streamUrl = "https://server8.mp3quran.net/athan/01.mp3"
+  ),
+  ABDULBASIT(
+    id = "abdulbasit",
+    title = "أذان بصوت الشيخ عبد الباسط",
+    muadhin = "الشيخ عبد الباسط عبد الصمد",
+    streamUrl = "https://server8.mp3quran.net/athan/03.mp3"
+  ),
+  CALM_FAJR(
+    id = "calm_fajr",
+    title = "أذان هادئ ومريح للأذن",
+    muadhin = "الشيخ مشاري راشد العفاسي",
+    streamUrl = "https://server8.mp3quran.net/athan/04.mp3"
+  )
+}
 
 data class AdhanPlayerState(
   val isPlaying: Boolean = false,
   val isBuffering: Boolean = false,
-  val muadhinName: String = "الشيخ علي ملا (مؤذن الحرم المكي)",
-  val currentPositionMs: Int = 0,
-  val durationMs: Int = 0,
-  val errorMessage: String? = null
+  val selectedVoice: AdhanVoice = AdhanVoice.MAKKAH,
+  val muadhinName: String = AdhanVoice.MAKKAH.muadhin,
+  val prayerName: String = "الفجر"
 )
 
 class AdhanPlayerManager(private val context: Context) {
 
   private var mediaPlayer: MediaPlayer? = null
-  private val scope = CoroutineScope(Dispatchers.Main + Job())
-  private var progressJob: Job? = null
-
   private val _state = MutableStateFlow(AdhanPlayerState())
   val state: StateFlow<AdhanPlayerState> = _state.asStateFlow()
 
-  fun playAdhan(onlineUrl: String? = null, muadhin: String = "الشيخ علي ملا (مؤذن الحرم المكي)") {
-    try {
-      ensureAudibleVolume()
-      stopAdhan()
+  fun setVoice(voice: AdhanVoice) {
+    _state.value = _state.value.copy(
+      selectedVoice = voice,
+      muadhinName = voice.muadhin
+    )
+  }
 
-      _state.value = _state.value.copy(
-        isBuffering = true,
-        muadhinName = muadhin,
-        errorMessage = null
-      )
+  fun playAdhan(prayerName: String = "الصلاة") {
+    ensureAudibleVolume()
+    stopAdhan()
 
-      val player = MediaPlayer().apply {
-        setAudioAttributes(
-          AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
-        )
-      }
+    val currentVoice = _state.value.selectedVoice
 
-      if (!onlineUrl.isNullOrBlank()) {
-        player.setDataSource(onlineUrl)
-        player.setOnPreparedListener { mp ->
-          _state.value = _state.value.copy(
-            isPlaying = true,
-            isBuffering = false,
-            durationMs = mp.duration
+    _state.value = _state.value.copy(
+      isPlaying = true,
+      isBuffering = currentVoice.streamUrl != "local",
+      prayerName = prayerName,
+      muadhinName = currentVoice.muadhin
+    )
+
+    if (currentVoice.streamUrl == "local") {
+      playLocalAdhan()
+    } else {
+      try {
+        val player = MediaPlayer().apply {
+          setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_ALARM)
+              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+              .build()
           )
-          mp.start()
-          startProgressTracking()
+          setDataSource(currentVoice.streamUrl)
+          setOnPreparedListener { mp ->
+            _state.value = _state.value.copy(isBuffering = false)
+            mp.start()
+          }
+          setOnCompletionListener {
+            _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+          }
+          setOnErrorListener { _, _, _ ->
+            // Fallback to local audio if streaming fails
+            playLocalAdhan()
+            true
+          }
+          prepareAsync()
         }
-        player.setOnErrorListener { _, _, _ ->
-          playOfflineMakkahAdhan()
-          true
-        }
-        player.prepareAsync()
-      } else {
-        playOfflineMakkahAdhan()
+        mediaPlayer = player
+      } catch (_: Exception) {
+        playLocalAdhan()
       }
-
-      mediaPlayer = player
-    } catch (_: Exception) {
-      playOfflineMakkahAdhan()
     }
   }
 
-  private fun playOfflineMakkahAdhan() {
+  private fun playLocalAdhan() {
     try {
-      stopAdhan()
+      mediaPlayer?.release()
       val player = MediaPlayer.create(context, R.raw.adhan_makkah).apply {
         setAudioAttributes(
           AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
         )
       }
-
-      mediaPlayer = player
-      _state.value = _state.value.copy(
-        isPlaying = true,
-        isBuffering = false,
-        durationMs = player.duration,
-        muadhinName = "الشيخ علي ملا (مؤذن الحرم المكي)"
-      )
-      player.start()
-      startProgressTracking()
-
       player.setOnCompletionListener {
-        stopAdhan()
+        _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
       }
-    } catch (e: Exception) {
-      _state.value = _state.value.copy(
-        isPlaying = false,
-        isBuffering = false,
-        errorMessage = "تعذر تشغيل صوت الأذان: ${e.localizedMessage}"
-      )
-    }
-  }
-
-  fun togglePlayPause() {
-    val player = mediaPlayer
-    if (player == null) {
-      playOfflineMakkahAdhan()
-      return
-    }
-
-    if (player.isPlaying) {
-      player.pause()
-      _state.value = _state.value.copy(isPlaying = false)
-      stopProgressTracking()
-    } else {
-      ensureAudibleVolume()
       player.start()
-      _state.value = _state.value.copy(isPlaying = true)
-      startProgressTracking()
+      mediaPlayer = player
+      _state.value = _state.value.copy(isBuffering = false, isPlaying = true)
+    } catch (_: Exception) {
+      _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
     }
   }
 
   fun stopAdhan() {
-    stopProgressTracking()
     try {
-      mediaPlayer?.apply {
-        if (isPlaying) stop()
-        reset()
-        release()
-      }
+      mediaPlayer?.stop()
+      mediaPlayer?.reset()
+      mediaPlayer?.release()
     } catch (_: Exception) {}
     mediaPlayer = null
-    _state.value = _state.value.copy(
-      isPlaying = false,
-      isBuffering = false,
-      currentPositionMs = 0
-    )
+    _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
   }
 
-  private fun startProgressTracking() {
-    stopProgressTracking()
-    progressJob = scope.launch {
-      while (isActive) {
-        val player = mediaPlayer
-        if (player != null && player.isPlaying) {
-          _state.value = _state.value.copy(
-            currentPositionMs = player.currentPosition,
-            durationMs = player.duration
-          )
-        }
-        delay(500)
-      }
+  fun togglePlayPause() {
+    if (_state.value.isPlaying) {
+      stopAdhan()
+    } else {
+      playAdhan("الصلاة")
     }
-  }
-
-  private fun stopProgressTracking() {
-    progressJob?.cancel()
-    progressJob = null
   }
 
   private fun ensureAudibleVolume() {
     try {
-      val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-      audioManager?.let { am ->
-        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        if (current <= 1 && max > 0) {
-          am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.75).toInt().coerceAtLeast(1), 0)
-        }
+      val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+      val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+      if (current < (max * 0.4)) {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.7).toInt(), 0)
       }
     } catch (_: Exception) {}
   }

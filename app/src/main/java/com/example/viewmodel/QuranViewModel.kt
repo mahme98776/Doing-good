@@ -5,41 +5,62 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiMessage
 import com.example.ai.IslamicAiAssistant
-import com.example.ai.VoiceAssistantManager
-import com.example.ai.VoiceCommandAction
 import com.example.audio.AdhanPlayerManager
 import com.example.audio.AdhanPlayerState
 import com.example.audio.AudioPlayerManager
 import com.example.audio.IslamicTtsManager
+import com.example.audio.PlaybackMode
 import com.example.audio.QuranPlayerState
-import com.example.audio.Reciter
+import com.example.compass.QiblaCompassManager
+import com.example.compass.QiblaState
 import com.example.data.AzkarRepository
 import com.example.data.QuranRepository
+import com.example.data.TafseerRepository
+import com.example.data.TafseerSource
+import com.example.model.Zikr
+import com.example.data.local.FavoriteAyahEntity
+import com.example.data.local.QuranRoomRepository
+import com.example.data.local.QuranSurahEntity
 import com.example.location.LocationService
+import kotlinx.coroutines.flow.Flow
 import com.example.location.UserLocation
 import com.example.model.Ayah
 import com.example.model.CalculationMethod
 import com.example.model.PrayerTimes
 import com.example.model.Surah
-import com.example.model.Zikr
 import com.example.prayer.PrayerTimeCalculator
-import com.example.qibla.QiblaCompassManager
-import com.example.qibla.QiblaState
-import kotlinx.coroutines.Dispatchers
+import com.example.prayer.PrayerWorkScheduler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+
+import com.example.ui.theme.ColorPaletteHelper
+import com.example.ui.theme.CustomThemeColors
 
 enum class AppTab(val title: String) {
-  QURAN("المصحف"),
-  PRAYERS("المواقيت"),
+  QURAN("المصحف الشريف"),
+  PRAYERS("المواقيت والأذان"),
   QIBLA("القبلة"),
   AUDIO("التلاوات"),
   SEARCH("الأذكار والبحث")
+}
+
+enum class AppThemeMode(val title: String, val bgHex: Long, val cardHex: Long, val textHex: Long) {
+  PARCHMENT("ورق المصحف المريح", 0xFFFAF7EE, 0xFFFFFFFF, 0xFF1B2E1D),
+  EMERALD("الأخضر الزمردي الملكي", 0xFFE8F5E9, 0xFFFFFFFF, 0xFF0D3311),
+  NIGHT("الوضع الليلي الهادئ", 0xFF181A1B, 0xFF242728, 0xFFE0E0E0),
+  SEPIA("السيبيا العتيق المريح", 0xFFF4ECE1, 0xFFFAF4EB, 0xFF3E2723),
+  CUSTOM("لون مخصص من الشريط", 0xFFFAF7EE, 0xFFFFFFFF, 0xFF1B2E1D)
+}
+
+sealed class VoiceCommandAction {
+  data class PlaySurah(val surah: Surah, val responseText: String) : VoiceCommandAction()
+  data class OpenSurah(val surah: Surah, val responseText: String) : VoiceCommandAction()
+  data class NavigateTab(val tabIndex: Int, val responseText: String) : VoiceCommandAction()
+  data class AskAssistant(val question: String) : VoiceCommandAction()
 }
 
 class QuranViewModel(application: Application) : AndroidViewModel(application) {
@@ -53,7 +74,15 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val _selectedTab = MutableStateFlow(AppTab.QURAN)
   val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
 
-  // Surahs
+  val roomRepo = QuranRoomRepository(application)
+  val roomSurahsList = roomRepo.getAllSurahs()
+
+  private val _isAutoTafseerAudioEnabled = MutableStateFlow(false)
+  val isAutoTafseerAudioEnabled: StateFlow<Boolean> = _isAutoTafseerAudioEnabled.asStateFlow()
+
+  private val _playingTafseerAyah = MutableStateFlow<Int?>(null)
+  val playingTafseerAyah: StateFlow<Int?> = _playingTafseerAyah.asStateFlow()
+
   val surahsList: List<Surah> = QuranRepository.surahsList
 
   private val _selectedSurah = MutableStateFlow<Surah?>(null)
@@ -71,10 +100,148 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val _readerFontSize = MutableStateFlow(22f)
   val readerFontSize: StateFlow<Float> = _readerFontSize.asStateFlow()
 
+  private val _selectedTafseerSource = MutableStateFlow(TafseerSource.MUYASSAR)
+  val selectedTafseerSource: StateFlow<TafseerSource> = _selectedTafseerSource.asStateFlow()
+
   private val _bookmarkedAyahs = MutableStateFlow<Set<String>>(emptySet())
   val bookmarkedAyahs: StateFlow<Set<String>> = _bookmarkedAyahs.asStateFlow()
 
-  // Prayer Times
+  // Favorite Ayahs Room table integration (المفضلة مع القلب)
+  private val _favoriteAyahs = MutableStateFlow<Set<String>>(emptySet())
+  val favoriteAyahs: StateFlow<Set<String>> = _favoriteAyahs.asStateFlow()
+
+  val allFavoritesList: Flow<List<FavoriteAyahEntity>> = roomRepo.getAllFavorites()
+
+  // Theme Mode & Unified Custom Colors (ورق المصحف / الزمردي / الليلي / السيبيا / الشريط المخصص)
+  private val _appThemeMode = MutableStateFlow(AppThemeMode.PARCHMENT)
+  val appThemeMode: StateFlow<AppThemeMode> = _appThemeMode.asStateFlow()
+
+  private val _themeColors = MutableStateFlow(
+    CustomThemeColors(
+      bgHex = AppThemeMode.PARCHMENT.bgHex,
+      cardHex = AppThemeMode.PARCHMENT.cardHex,
+      textHex = AppThemeMode.PARCHMENT.textHex,
+      themeIndex = 0,
+      isDarkBg = false,
+      isCustom = false
+    )
+  )
+  val themeColors: StateFlow<CustomThemeColors> = _themeColors.asStateFlow()
+
+  fun setThemeByIndex(index: Int) {
+    val theme = com.example.ui.theme.QuranColorPalette.getThemeByIndex(index)
+    _themeColors.value = CustomThemeColors(
+      bgHex = theme.bgHex,
+      cardHex = theme.cardHex,
+      textHex = theme.textHex,
+      themeIndex = theme.id,
+      isDarkBg = theme.isDark,
+      isCustom = true
+    )
+    _appThemeMode.value = when (theme.id) {
+      0 -> AppThemeMode.PARCHMENT
+      1 -> AppThemeMode.EMERALD
+      3 -> AppThemeMode.SEPIA
+      6 -> AppThemeMode.NIGHT
+      else -> AppThemeMode.CUSTOM
+    }
+  }
+
+  fun updateThemeSlider(step: Float) {
+    val index = step.toInt().coerceIn(0, com.example.ui.theme.QuranColorPalette.ALL_THEMES.size - 1)
+    setThemeByIndex(index)
+  }
+
+  fun setAppTheme(mode: AppThemeMode) {
+    _appThemeMode.value = mode
+    when (mode) {
+      AppThemeMode.PARCHMENT -> setThemeByIndex(0)
+      AppThemeMode.EMERALD -> setThemeByIndex(1)
+      AppThemeMode.SEPIA -> setThemeByIndex(3)
+      AppThemeMode.NIGHT -> setThemeByIndex(6)
+      AppThemeMode.CUSTOM -> {
+        // Keep current
+      }
+    }
+  }
+
+  fun setBgRgb(r: Int, g: Int, b: Int) {
+    val newBg = CustomThemeColors.rgbToHex(r, g, b)
+    val isDark = ColorPaletteHelper.getLuminance(newBg) < 0.4
+    val newCard = if (isDark) 0xFF1E2227L else 0xFFFFFFFFL
+    _themeColors.value = _themeColors.value.copy(
+      bgHex = newBg,
+      cardHex = newCard,
+      isDarkBg = isDark,
+      isCustom = true
+    )
+  }
+
+  fun setTextRgb(r: Int, g: Int, b: Int) {
+    val newText = CustomThemeColors.rgbToHex(r, g, b)
+    _themeColors.value = _themeColors.value.copy(
+      textHex = newText,
+      isCustom = true
+    )
+  }
+
+  fun setTajweedEnabled(enabled: Boolean) {
+    _themeColors.value = _themeColors.value.copy(isTajweedEnabled = enabled)
+  }
+
+  fun updateBackgroundSlider(hue: Float, isDark: Boolean = _themeColors.value.isDarkBg) {
+    val index = ((hue / 360f) * 6f).toInt().coerceIn(0, 6)
+    setThemeByIndex(index)
+  }
+
+  fun updateTextSlider(hue: Float) {
+    val index = ((hue / 360f) * 6f).toInt().coerceIn(0, 6)
+    setThemeByIndex(index)
+  }
+
+  fun toggleBackgroundDark(isDark: Boolean) {
+    if (isDark) {
+      setThemeByIndex(6)
+    } else {
+      setThemeByIndex(0)
+    }
+  }
+
+  fun toggleFavorite(surah: Surah, ayah: Ayah) {
+    val key = "${surah.number}:${ayah.numberInSurah}"
+    val current = _favoriteAyahs.value.toMutableSet()
+    viewModelScope.launch {
+      if (current.contains(key)) {
+        current.remove(key)
+        _favoriteAyahs.value = current
+        roomRepo.removeFavorite(surah.number, ayah.numberInSurah)
+      } else {
+        current.add(key)
+        _favoriteAyahs.value = current
+        roomRepo.addFavorite(surah.number, ayah.numberInSurah, surah.nameArabic, ayah.text)
+      }
+    }
+  }
+
+  fun removeFavorite(surahNumber: Int, ayahNumber: Int) {
+    val key = "$surahNumber:$ayahNumber"
+    val current = _favoriteAyahs.value.toMutableSet()
+    current.remove(key)
+    _favoriteAyahs.value = current
+    viewModelScope.launch {
+      roomRepo.removeFavorite(surahNumber, ayahNumber)
+    }
+  }
+
+  fun setReaderFontSize(size: Float) {
+    _readerFontSize.value = size.coerceIn(16f, 44f)
+  }
+
+  fun resetFontSize() {
+    _readerFontSize.value = 24f
+  }
+
+  // Prayer Times properties
   private val _userLocation = MutableStateFlow(UserLocation())
   val userLocation: StateFlow<UserLocation> = _userLocation.asStateFlow()
 
@@ -89,10 +256,59 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   )
   val prayerTimes: StateFlow<PrayerTimes> = _prayerTimes.asStateFlow()
 
+  // WorkManager Prayer Notifications
+  private val _isPrayerNotificationsEnabled = MutableStateFlow(
+    PrayerWorkScheduler.isNotificationsEnabled(application)
+  )
+  val isPrayerNotificationsEnabled: StateFlow<Boolean> = _isPrayerNotificationsEnabled.asStateFlow()
+
+  fun setPrayerNotificationsEnabled(enabled: Boolean) {
+    _isPrayerNotificationsEnabled.value = enabled
+    PrayerWorkScheduler.setNotificationsEnabled(getApplication(), enabled)
+    if (enabled) {
+      schedulePrayerWorks()
+    }
+  }
+
+  fun triggerTestPrayerNotification() {
+    PrayerWorkScheduler.triggerTestNotification(getApplication(), _prayerTimes.value.nextPrayerName)
+  }
+
+  fun schedulePrayerWorks() {
+    viewModelScope.launch {
+      PrayerWorkScheduler.scheduleAllPrayers(
+        context = getApplication(),
+        userLocation = _userLocation.value,
+        method = _selectedCalculationMethod.value,
+        minuteOffsets = _minuteOffsets.value
+      )
+    }
+  }
+
   // Player States
   val quranPlayerState: StateFlow<QuranPlayerState> = audioPlayerManager.state
   val adhanPlayerState: StateFlow<AdhanPlayerState> = adhanPlayerManager.state
   val qiblaState: StateFlow<QiblaState> = qiblaCompassManager.state
+
+  // Khatmah Tracking (متابعة ختمة القرآن الكريم والورد اليومي)
+  private val _khatmahCurrentJuz = MutableStateFlow(1)
+  val khatmahCurrentJuz: StateFlow<Int> = _khatmahCurrentJuz.asStateFlow()
+
+  fun setAdhanVoice(voice: com.example.audio.AdhanVoice) {
+    adhanPlayerManager.setVoice(voice)
+  }
+
+  fun incrementKhatmah() {
+    if (_khatmahCurrentJuz.value < 30) {
+      _khatmahCurrentJuz.value += 1
+    } else {
+      _khatmahCurrentJuz.value = 1
+    }
+  }
+
+  fun resetKhatmah() {
+    _khatmahCurrentJuz.value = 1
+  }
 
   // Azkar & Tasbih
   private val _azkarCategory = MutableStateFlow("أذكار الصباح")
@@ -107,7 +323,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val _selectedTasbihPhrase = MutableStateFlow(AzkarRepository.tasbihItems[0])
   val selectedTasbihPhrase: StateFlow<String> = _selectedTasbihPhrase.asStateFlow()
 
-  // AI Assistant Messages
+  // AI Assistant Messages & Voice
   private val _aiMessages = MutableStateFlow<List<AiMessage>>(
     listOf(
       AiMessage(
@@ -124,15 +340,38 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   private val _isAiVoiceEnabled = MutableStateFlow(true)
   val isAiVoiceEnabled: StateFlow<Boolean> = _isAiVoiceEnabled.asStateFlow()
 
+
   init {
     viewModelScope.launch {
       QuranRepository.ensureAllSurahsLoaded(getApplication())
+      roomRepo.ensureInitialized()
+    }
+    viewModelScope.launch {
+      roomRepo.getAllFavorites().collect { list ->
+        _favoriteAyahs.value = list.map { "${it.surahNumber}:${it.ayahNumber}" }.toSet()
+      }
+    }
+    viewModelScope.launch {
+      ttsManager.isSpeaking.collect { isSpeaking ->
+        if (!isSpeaking) {
+          _playingTafseerAyah.value = null
+        }
+      }
+    }
+    audioPlayerManager.onAyahCompletedCallback = { surah, ayahNumber ->
+      if (_isAutoTafseerAudioEnabled.value) {
+        val tafseer = getAyahTafseer(surah.number, ayahNumber)
+        val speakTxt = "تفسير الآية $ayahNumber من سورة ${surah.nameArabic}: $tafseer"
+        _playingTafseerAyah.value = ayahNumber
+        ttsManager.speak(speakTxt)
+      }
     }
     viewModelScope.launch {
       locationService.requestCurrentCoordinates { loc ->
         _userLocation.value = loc
         qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude)
         recalculatePrayers()
+        schedulePrayerWorks()
       }
     }
     audioPlayerManager.onSurahCompleted = { finishedSurah ->
@@ -176,20 +415,6 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun searchAyahs(query: String) = QuranRepository.searchAyahs(query)
-
-  fun increaseFontSize() {
-    if (_readerFontSize.value < 38f) {
-      _readerFontSize.value = _readerFontSize.value + 2f
-    }
-  }
-
-  fun decreaseFontSize() {
-    if (_readerFontSize.value > 16f) {
-      _readerFontSize.value = _readerFontSize.value - 2f
-    }
-  }
-
   fun nextSurah() {
     val current = _selectedSurah.value ?: return
     if (current.number < 114) {
@@ -210,9 +435,61 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun setPlaybackMode(mode: com.example.audio.PlaybackMode) {
+  fun increaseFontSize() {
+    if (_readerFontSize.value < 38f) {
+      _readerFontSize.value = _readerFontSize.value + 2f
+    }
+  }
+
+  fun decreaseFontSize() {
+    if (_readerFontSize.value > 16f) {
+      _readerFontSize.value = _readerFontSize.value - 2f
+    }
+  }
+
+  fun setTafseerSource(source: TafseerSource) {
+    _selectedTafseerSource.value = source
+  }
+
+  fun getAyahTafseer(surahNumber: Int, ayahNumber: Int, source: TafseerSource = _selectedTafseerSource.value): String {
+    return TafseerRepository.getTafseer(surahNumber, ayahNumber, source)
+  }
+
+  fun formatAyahForClipboard(ayah: Ayah, surah: Surah): String {
+    return "﴿ ${ayah.text.trim()} ﴾ [سورة ${surah.nameArabic}: الآية ${ayah.numberInSurah}]"
+  }
+
+  fun toggleAutoTafseerAudio() {
+    _isAutoTafseerAudioEnabled.value = !_isAutoTafseerAudioEnabled.value
+  }
+
+  fun setAutoTafseerAudio(enabled: Boolean) {
+    _isAutoTafseerAudioEnabled.value = enabled
+  }
+
+  fun toggleTafseerAudio(surahNumber: Int, ayahNumber: Int, source: TafseerSource = _selectedTafseerSource.value) {
+    if (_playingTafseerAyah.value == ayahNumber && ttsManager.isSpeaking.value) {
+      ttsManager.stop()
+      _playingTafseerAyah.value = null
+    } else {
+      val surah = QuranRepository.getSurahByNumber(surahNumber)
+      val tafseer = getAyahTafseer(surahNumber, ayahNumber, source)
+      val speakTxt = "تفسير الآية $ayahNumber من سورة ${surah?.nameArabic ?: ""}. $tafseer"
+      _playingTafseerAyah.value = ayahNumber
+      ttsManager.speak(speakTxt)
+    }
+  }
+
+  fun stopTafseerAudio() {
+    ttsManager.stop()
+    _playingTafseerAyah.value = null
+  }
+
+  fun setPlaybackMode(mode: PlaybackMode) {
     audioPlayerManager.setPlaybackMode(mode)
   }
+
+  fun searchAyahs(query: String) = QuranRepository.searchAyahs(query)
 
   fun closeSurahReader() {
     _selectedSurah.value = null
@@ -234,6 +511,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
         _userLocation.value = loc
         qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude)
         recalculatePrayers()
+        schedulePrayerWorks()
       }
     }
   }
@@ -243,6 +521,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       _userLocation.value = loc
       qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude)
       recalculatePrayers()
+      schedulePrayerWorks()
     }
   }
 
@@ -252,16 +531,19 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     current[prayerName] = newVal
     _minuteOffsets.value = current
     recalculatePrayers()
+    schedulePrayerWorks()
   }
 
   fun resetPrayerOffsets() {
     _minuteOffsets.value = emptyMap()
     recalculatePrayers()
+    schedulePrayerWorks()
   }
 
   fun setCalculationMethod(method: CalculationMethod) {
     _selectedCalculationMethod.value = method
     recalculatePrayers()
+    schedulePrayerWorks()
   }
 
   private fun recalculatePrayers() {
@@ -292,30 +574,33 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     audioPlayerManager.togglePlayPause()
   }
 
-  fun setReciter(reciter: Reciter) {
-    audioPlayerManager.setReciter(reciter)
+  fun nextAudioAyah() {
+    audioPlayerManager.nextAyah()
+  }
+
+  fun previousAudioAyah() {
+    audioPlayerManager.previousAyah()
   }
 
   fun toggleAdhanPlayPause() {
     adhanPlayerManager.togglePlayPause()
   }
 
-  fun selectAzkarCategory(category: String) {
-    _azkarCategory.value = category
-    _azkarList.value = when (category) {
+  fun selectAzkarCategory(cat: String) {
+    _azkarCategory.value = cat
+    _azkarList.value = when (cat) {
+      "أذكار الصباح" -> AzkarRepository.morningAzkar
       "أذكار المساء" -> AzkarRepository.eveningAzkar
-      "أذكار بعد الصلاة" -> AzkarRepository.postPrayerAzkar
+      "أذكار بعد الصلاة" -> AzkarRepository.afterPrayerAzkar
+      "أذكار النوم" -> AzkarRepository.sleepAzkar
       else -> AzkarRepository.morningAzkar
     }
   }
 
   fun incrementZikrCount(zikrId: Int) {
-    val updated = _azkarList.value.map { z ->
-      if (z.id == zikrId && z.currentCount < z.count) {
-        z.copy(currentCount = z.currentCount + 1)
-      } else z
+    _azkarList.value = _azkarList.value.map { z ->
+      if (z.id == zikrId && z.count > 0) z.copy(count = z.count - 1) else z
     }
-    _azkarList.value = updated
   }
 
   fun incrementTasbih() {
@@ -328,11 +613,11 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setTasbihPhrase(phrase: String) {
     _selectedTasbihPhrase.value = phrase
-    _tasbihCount.value = 0
   }
 
-  fun handleVoiceCommand(spokenText: String, onNavigate: (Int) -> Unit) {
-    val action = VoiceAssistantManager.processVoiceInput(spokenText)
+  fun handleVoiceCommand(rawText: String, onNavigate: (Int) -> Unit) {
+    val clean = rawText.trim()
+    val action = parseVoiceCommand(clean)
     when (action) {
       is VoiceCommandAction.PlaySurah -> {
         openSurah(action.surah)
@@ -354,6 +639,31 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  private fun parseVoiceCommand(text: String): VoiceCommandAction {
+    val t = text.lowercase()
+    for (surah in QuranRepository.surahsList) {
+      if (t.contains(surah.nameArabic) || t.contains(surah.nameEnglish.lowercase())) {
+        return if (t.contains("شغل") || t.contains("اسمع") || t.contains("اقرأ") || t.contains("تلاوة")) {
+          VoiceCommandAction.PlaySurah(surah, "جاري تشغيل سورة ${surah.nameArabic}")
+        } else {
+          VoiceCommandAction.OpenSurah(surah, "تم فتح سورة ${surah.nameArabic}")
+        }
+      }
+    }
+
+    if (t.contains("مواقيت") || t.contains("صلاة") || t.contains("أذان") || t.contains("اذان")) {
+      return VoiceCommandAction.NavigateTab(1, "تم الانتقال إلى مواقيت الصلاة والأذان")
+    }
+    if (t.contains("قبلة") || t.contains("قبله") || t.contains("كعبة") || t.contains("بوصلة")) {
+      return VoiceCommandAction.NavigateTab(2, "تم فتح بوصلة القبلة المشرفة")
+    }
+    if (t.contains("أذكار") || t.contains("اذكار") || t.contains("تسبيح") || t.contains("سبحة")) {
+      return VoiceCommandAction.NavigateTab(4, "تم فتح حصن المسلم والسبحة الإلكترونية")
+    }
+
+    return VoiceCommandAction.AskAssistant(text)
+  }
+
   fun toggleAiVoice() {
     val current = _isAiVoiceEnabled.value
     _isAiVoiceEnabled.value = !current
@@ -367,6 +677,14 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     if (!enabled) {
       ttsManager.stop()
     }
+  }
+
+  fun speakText(text: String) {
+    ttsManager.speak(text)
+  }
+
+  fun stopTts() {
+    ttsManager.stop()
   }
 
   fun toggleSpeakMessage(text: String) {

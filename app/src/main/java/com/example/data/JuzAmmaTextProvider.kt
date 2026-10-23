@@ -3,7 +3,6 @@ package com.example.data
 import com.example.model.Ayah
 
 object JuzAmmaTextProvider {
-
   fun getSampleAyahs(surahNumber: Int): List<Ayah> {
     return when (surahNumber) {
       1 -> listOf(
@@ -36,7 +35,9 @@ object JuzAmmaTextProvider {
         Ayah(5, "ٱلَّذِى يُوَسْوِسُ فِى صُدُورِ ٱلنَّاسِ", 114),
         Ayah(6, "مِنَ ٱلْجِنَّةِ وَٱلنَّاسِ", 114)
       )
-      else -> emptyList()
+      else -> listOf(
+        Ayah(1, "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ", surahNumber)
+      )
     }
   }
 }

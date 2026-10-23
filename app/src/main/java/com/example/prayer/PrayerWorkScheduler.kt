@@ -1,0 +1,179 @@
+package com.example.prayer
+
+import android.content.Context
+import androidx.work.*
+import com.example.location.UserLocation
+import com.example.model.CalculationMethod
+import java.util.Calendar
+import java.util.concurrent.TimeUnit
+
+object PrayerWorkScheduler {
+
+  private const val PREFS_NAME = "prayer_work_prefs"
+  private const val KEY_ENABLED = "prayer_notifications_enabled"
+  private const val KEY_PLAY_ADHAN = "play_adhan_sound"
+  private const val KEY_LAT = "saved_lat"
+  private const val KEY_LON = "saved_lon"
+  private const val KEY_CITY = "saved_city"
+  private const val KEY_METHOD = "saved_method"
+
+  fun isNotificationsEnabled(context: Context): Boolean {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return prefs.getBoolean(KEY_ENABLED, true)
+  }
+
+  fun setNotificationsEnabled(context: Context, enabled: Boolean) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
+    if (enabled) {
+      scheduleAllPrayers(context)
+    } else {
+      cancelAll(context)
+    }
+  }
+
+  fun isPlayAdhanEnabled(context: Context): Boolean {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return prefs.getBoolean(KEY_PLAY_ADHAN, false)
+  }
+
+  fun setPlayAdhanEnabled(context: Context, enabled: Boolean) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit().putBoolean(KEY_PLAY_ADHAN, enabled).apply()
+  }
+
+  fun scheduleAllPrayers(
+    context: Context,
+    userLocation: UserLocation? = null,
+    method: CalculationMethod? = null,
+    minuteOffsets: Map<String, Int> = emptyMap()
+  ) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    // Save location/method if provided
+    val editor = prefs.edit()
+    if (userLocation != null) {
+      editor.putFloat(KEY_LAT, userLocation.latitude.toFloat())
+      editor.putFloat(KEY_LON, userLocation.longitude.toFloat())
+      editor.putString(KEY_CITY, userLocation.cityName)
+    }
+    if (method != null) {
+      editor.putString(KEY_METHOD, method.name)
+    }
+    editor.apply()
+
+    if (!isNotificationsEnabled(context)) {
+      cancelAll(context)
+      return
+    }
+
+    val lat = (userLocation?.latitude?.toFloat() ?: prefs.getFloat(KEY_LAT, 30.0444f)).toDouble()
+    val lon = (userLocation?.longitude?.toFloat() ?: prefs.getFloat(KEY_LON, 31.2357f)).toDouble()
+    val city = userLocation?.cityName ?: prefs.getString(KEY_CITY, "القاهرة، جمهورية مصر العربية") ?: "القاهرة"
+    val methodEnum = method ?: try {
+      val mStr = prefs.getString(KEY_METHOD, CalculationMethod.EGYPTIAN.name)
+      CalculationMethod.valueOf(mStr ?: CalculationMethod.EGYPTIAN.name)
+    } catch (_: Exception) {
+      CalculationMethod.EGYPTIAN
+    }
+
+    val prayerTimes = PrayerTimeCalculator.calculatePrayerTimes(
+      latitude = lat,
+      longitude = lon,
+      method = methodEnum,
+      minuteOffsets = minuteOffsets
+    )
+
+    val prayers = listOf(
+      Triple("fajr", "الفجر", prayerTimes.fajr),
+      Triple("dhuhr", "الظهر", prayerTimes.dhuhr),
+      Triple("asr", "العصر", prayerTimes.asr),
+      Triple("maghrib", "المغرب", prayerTimes.maghrib),
+      Triple("isha", "العشاء", prayerTimes.isha)
+    )
+
+    val now = System.currentTimeMillis()
+    val workManager = WorkManager.getInstance(context)
+
+    for ((key, arabicName, timeStr) in prayers) {
+      val delayMillis = calculateDelayToPrayer(timeStr, now)
+      if (delayMillis > 0) {
+        val inputData = workDataOf(
+          PrayerNotificationWorker.KEY_PRAYER_NAME to arabicName,
+          PrayerNotificationWorker.KEY_LOCATION_NAME to city,
+          PrayerNotificationWorker.KEY_PRAYER_TIME to timeStr
+        )
+
+        val request = OneTimeWorkRequestBuilder<PrayerNotificationWorker>()
+          .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
+          .setInputData(inputData)
+          .addTag("prayer_notification_work")
+          .addTag("prayer_$key")
+          .build()
+
+        workManager.enqueueUniqueWork(
+          "prayer_work_$key",
+          ExistingWorkPolicy.REPLACE,
+          request
+        )
+      }
+    }
+
+    // Schedule Periodic Worker to refresh prayer schedules every 12 hours
+    val periodicReschedule = PeriodicWorkRequestBuilder<DailyPrayerRescheduleWorker>(
+      12, TimeUnit.HOURS
+    ).build()
+
+    workManager.enqueueUniquePeriodicWork(
+      "daily_prayer_reschedule_work",
+      ExistingPeriodicWorkPolicy.KEEP,
+      periodicReschedule
+    )
+  }
+
+  private fun calculateDelayToPrayer(timeStr: String, nowMillis: Long): Long {
+    val parts = timeStr.split(":")
+    if (parts.size != 2) return 0L
+    val hour = parts[0].toIntOrNull() ?: return 0L
+    val minute = parts[1].toIntOrNull() ?: return 0L
+
+    val cal = Calendar.getInstance().apply {
+      set(Calendar.HOUR_OF_DAY, hour)
+      set(Calendar.MINUTE, minute)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+
+    // If prayer time has passed today, schedule for tomorrow
+    if (cal.timeInMillis <= nowMillis) {
+      cal.add(Calendar.DAY_OF_YEAR, 1)
+    }
+
+    return cal.timeInMillis - nowMillis
+  }
+
+  fun cancelAll(context: Context) {
+    val workManager = WorkManager.getInstance(context)
+    workManager.cancelAllWorkByTag("prayer_notification_work")
+    workManager.cancelUniqueWork("daily_prayer_reschedule_work")
+  }
+
+  fun triggerTestNotification(context: Context, prayerName: String = "الظهر") {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val city = prefs.getString(KEY_CITY, "القاهرة") ?: "القاهرة"
+
+    val inputData = workDataOf(
+      PrayerNotificationWorker.KEY_PRAYER_NAME to prayerName,
+      PrayerNotificationWorker.KEY_LOCATION_NAME to city,
+      PrayerNotificationWorker.KEY_PRAYER_TIME to "الآن"
+    )
+
+    val request = OneTimeWorkRequestBuilder<PrayerNotificationWorker>()
+      .setInitialDelay(500, TimeUnit.MILLISECONDS)
+      .setInputData(inputData)
+      .addTag("prayer_notification_test")
+      .build()
+
+    WorkManager.getInstance(context).enqueue(request)
+  }
+}

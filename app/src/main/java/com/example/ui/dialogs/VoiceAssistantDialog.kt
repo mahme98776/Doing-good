@@ -1,8 +1,12 @@
 package com.example.ui.dialogs
 
+import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -30,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import com.example.ai.AiMessage
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
@@ -56,26 +61,88 @@ fun VoiceAssistantDialog(
   val speechLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.StartActivityForResult()
   ) { result ->
-    if (result.resultCode == Activity.RESULT_OK) {
-      val data = result.data
-      val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-      if (!spoken.isNullOrBlank()) {
-        inputText = spoken
-        onSendMessage(spoken)
-        inputText = ""
+    try {
+      if (result.resultCode == Activity.RESULT_OK) {
+        val data = result.data
+        val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) {
+          inputText = spoken
+          onSendMessage(spoken)
+          inputText = ""
+        }
       }
+    } catch (_: Exception) {
+      // Safe fallback
+    }
+  }
+
+  fun launchSpeechRecognizerSafely() {
+    try {
+      val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+        putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, "ar")
+        putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث بسؤالك أو استفسارك وسأجيبك فوراً...")
+      }
+      speechLauncher.launch(intent)
+    } catch (e: ActivityNotFoundException) {
+      Toast.makeText(
+        context,
+        "خدمة التعرف الصوتي غير مثبتة في هذا الجهاز، يمكنك كتابة سؤالك وسأجيبك فوراً",
+        Toast.LENGTH_LONG
+      ).show()
+    } catch (e: SecurityException) {
+      Toast.makeText(
+        context,
+        "يرجى السماح بصلاحية الميكروفون من إعدادات الجهاز",
+        Toast.LENGTH_LONG
+      ).show()
+    } catch (t: Throwable) {
+      Toast.makeText(
+        context,
+        "تعذر بدء التسجيل الصوتي، يمكنك كتابة سؤالك بالأسفل",
+        Toast.LENGTH_SHORT
+      ).show()
+    }
+  }
+
+  val permissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { isGranted ->
+    if (isGranted) {
+      launchSpeechRecognizerSafely()
+    } else {
+      Toast.makeText(
+        context,
+        "نحتاج إذن الميكروفون للاستماع إلى سؤالك الصوتي",
+        Toast.LENGTH_SHORT
+      ).show()
+    }
+  }
+
+  fun onMicButtonClick() {
+    val hasPermission = ContextCompat.checkSelfPermission(
+      context,
+      Manifest.permission.RECORD_AUDIO
+    ) == PackageManager.PERMISSION_GRANTED
+
+    if (hasPermission) {
+      launchSpeechRecognizerSafely()
+    } else {
+      permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
   }
 
   val sampleQuestions = listOf(
+    "كيف أصلي صلاة الاستخارة؟ 🤲",
+    "أحكام سجود السهو بالتفصيل؟ ✨",
+    "حكم قراءة الفاتحة خلف الإمام؟",
     "حكم خروج الريح في الصلاة؟",
-    "الشك في عدد الركعات وسجود السهو؟",
+    "الشك في عدد الركعات؟",
     "نواقض الوضوء عند المذاهب الأربعة؟",
-    "قراءة الفاتحة خلف الإمام؟",
     "مفطرات الصيام وما لا يفطر؟",
-    "أحكام النون الساكنة والتنوين؟",
-    "كيف أصلي صلاة الاستخارة؟",
-    "ما فضل بر الوالدين في الإسلام؟"
+    "ما فضل بر الوالدين في الإسلام؟ ❤️"
   )
 
   LaunchedEffect(aiMessages.size) {
@@ -258,6 +325,54 @@ fun VoiceAssistantDialog(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
+        // Prominent Microphone Action Banner for Kids and Seniors (زر ميكروفون كبير وعلامة توضيحية)
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable { onMicButtonClick() }
+            .testTag("assistant_large_mic_card"),
+          shape = RoundedCornerShape(16.dp),
+          color = IslamicGreen.copy(alpha = 0.08f),
+          border = androidx.compose.foundation.BorderStroke(1.5.dp, IslamicGreen.copy(alpha = 0.4f))
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Box(
+              modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(IslamicGreen),
+              contentAlignment = Alignment.Center
+            ) {
+              Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = "تحدث بالصوت",
+                tint = IslamicGold,
+                modifier = Modifier.size(26.dp)
+              )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "اضغط هنا للتحدث بالصوت 🎙️",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = IslamicGreen
+              )
+              Text(
+                text = "اطرح أي سؤال عن القرآن الكريم، التفسير، الأحكام الفقهية أو السنة النبوية",
+                fontSize = 11.sp,
+                color = Color.DarkGray
+              )
+            }
+          }
+        }
+
         // Input Field and Buttons
         Row(
           modifier = Modifier
@@ -268,7 +383,7 @@ fun VoiceAssistantDialog(
           OutlinedTextField(
             value = inputText,
             onValueChange = { inputText = it },
-            placeholder = { Text("اكتب سؤالك الشرعي هنا...", fontSize = 13.sp) },
+            placeholder = { Text("أو اكتب سؤالك الشرعي هنا...", fontSize = 13.sp) },
             modifier = Modifier
               .weight(1f)
               .testTag("assistant_text_input"),
@@ -299,20 +414,9 @@ fun VoiceAssistantDialog(
 
           Spacer(modifier = Modifier.width(4.dp))
 
-          // Voice input mic
+          // In-row Voice input mic (محمي تماماً من الخروج المفاجئ)
           FilledIconButton(
-            onClick = {
-              try {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                  putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
-                  putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث بسؤالك الفقهي...")
-                }
-                speechLauncher.launch(intent)
-              } catch (_: Exception) {
-                // Speech recognition not available
-              }
-            },
+            onClick = { onMicButtonClick() },
             modifier = Modifier.testTag("assistant_voice_mic_btn"),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = IslamicGold)
           ) {

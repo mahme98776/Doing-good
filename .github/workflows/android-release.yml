@@ -58,12 +58,23 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           fi
           if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
-          cp debug.keystore my-upload-key.jks
+          if [ ! -f my-upload-key.jks ]; then
+            keytool -genkeypair -v -keystore my-upload-key.jks -storepass android -alias upload -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Release,O=Android,C=US"
+          fi
+          mkdir -p app
+          cp -f debug.keystore app/debug.keystore 2>/dev/null || true
+          cp -f my-upload-key.jks app/my-upload-key.jks 2>/dev/null || true
 
       - name: Ensure Gradlew Executable
-        run: chmod +x ./gradlew
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+          else
+            gradle wrapper
+            chmod +x ./gradlew
+          fi
 
       - name: Build Release APK and App Bundle
         env:
@@ -71,7 +82,11 @@ jobs:
           STORE_PASSWORD: android
           KEY_PASSWORD: android
         run: |
-          ./gradlew assembleRelease bundleRelease --stacktrace
+          if [ -f ./gradlew ]; then
+            ./gradlew assembleRelease bundleRelease --stacktrace
+          else
+            gradle assembleRelease bundleRelease --stacktrace
+          fi
 
       - name: Build Debug APK as Backup
         env:
@@ -79,7 +94,11 @@ jobs:
           STORE_PASSWORD: android
           KEY_PASSWORD: android
         run: |
-          ./gradlew assembleDebug --stacktrace
+          if [ -f ./gradlew ]; then
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Locate and Rename Artifacts
         id: locate_artifacts
@@ -127,6 +146,7 @@ jobs:
             - تلاوات صوتية لمشاهير القراء مع خيارات تلاوة آية أو سورة أو تلاوة مستمرة.
             - التنقل السريع بين السور السابقة والتالية وتكبير وتصغير الخط.
             - خاصية التمرير التلقائي السلس مع التحكم في السرعة.
+            - نسخ الآيات بالتوثيق الكامل وتفسير الآيات (الميسر، السعدي، ابن كثير).
             - مواقيت الصلاة الفلكية الدقيقة بنظام Meeus والأذان الشرعي.
             - المساعد الإسلامي الفقهي الذكي مع إمكانية كتم أو تشغيل الصوت.
             - حقوق النشر محفوظة لمحمد سليمة - المكان: فكرية.

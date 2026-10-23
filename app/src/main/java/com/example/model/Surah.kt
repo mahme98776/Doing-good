@@ -4,7 +4,7 @@ data class Surah(
   val number: Int,
   val nameArabic: String,
   val nameEnglish: String,
-  val revelationType: String, // "مكية" or "مدنية"
+  val revelationType: String, // مكية / مدنية
   val numberOfAyahs: Int,
-  val pageNumber: Int = 1
+  val pageNumber: Int
 )

@@ -1,17 +1,14 @@
 package com.example
 
-import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,89 +21,83 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.model.Surah
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.CalculationMethod
+import com.example.ui.dialogs.SettingsDialog
 import com.example.ui.dialogs.VoiceAssistantDialog
 import com.example.ui.screens.*
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
+import com.example.ui.theme.IslamicGreenDark
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.AppTab
 import com.example.viewmodel.QuranViewModel
 
 class MainActivity : ComponentActivity() {
-
-  private val viewModel: QuranViewModel by viewModels()
-
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-
     setContent {
-      MyApplicationTheme {
-        MainAppContent(viewModel)
+      val viewModel: QuranViewModel = viewModel()
+      val themeColors by viewModel.themeColors.collectAsStateWithLifecycle()
+      MyApplicationTheme(themeColors = themeColors) {
+        CompositionLocalProvider(
+          LocalContentColor provides Color(themeColors.textHex)
+        ) {
+          MainAppContent(viewModel = viewModel)
+        }
       }
     }
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainAppContent(viewModel: QuranViewModel) {
+fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
   val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
   val selectedSurah by viewModel.selectedSurah.collectAsStateWithLifecycle()
   val currentVerses by viewModel.currentVerses.collectAsStateWithLifecycle()
   val isLoadingVerses by viewModel.isLoadingVerses.collectAsStateWithLifecycle()
+  val readerFontSize by viewModel.readerFontSize.collectAsStateWithLifecycle()
   val bookmarkedAyahs by viewModel.bookmarkedAyahs.collectAsStateWithLifecycle()
   val targetAyahNumber by viewModel.targetAyahNumber.collectAsStateWithLifecycle()
-  val isAiVoiceEnabled by viewModel.isAiVoiceEnabled.collectAsStateWithLifecycle()
-  val readerFontSize by viewModel.readerFontSize.collectAsStateWithLifecycle()
-
-  val prayerTimes by viewModel.prayerTimes.collectAsStateWithLifecycle()
-  val userLocation by viewModel.userLocation.collectAsStateWithLifecycle()
-  val selectedMethod by viewModel.selectedCalculationMethod.collectAsStateWithLifecycle()
 
   val quranPlayerState by viewModel.quranPlayerState.collectAsStateWithLifecycle()
   val adhanPlayerState by viewModel.adhanPlayerState.collectAsStateWithLifecycle()
   val qiblaState by viewModel.qiblaState.collectAsStateWithLifecycle()
+
+  val userLocation by viewModel.userLocation.collectAsStateWithLifecycle()
+  val prayerTimes by viewModel.prayerTimes.collectAsStateWithLifecycle()
+  val selectedCalculationMethod by viewModel.selectedCalculationMethod.collectAsStateWithLifecycle()
   val minuteOffsets by viewModel.minuteOffsets.collectAsStateWithLifecycle()
 
+  val azkarCategory by viewModel.azkarCategory.collectAsStateWithLifecycle()
   val azkarList by viewModel.azkarList.collectAsStateWithLifecycle()
-  val currentCategory by viewModel.azkarCategory.collectAsStateWithLifecycle()
   val tasbihCount by viewModel.tasbihCount.collectAsStateWithLifecycle()
   val selectedTasbihPhrase by viewModel.selectedTasbihPhrase.collectAsStateWithLifecycle()
 
   val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
   val isAiThinking by viewModel.isAiThinking.collectAsStateWithLifecycle()
-  val isTtsSpeaking by viewModel.ttsManager.isSpeaking.collectAsStateWithLifecycle()
+  val isAiVoiceEnabled by viewModel.isAiVoiceEnabled.collectAsStateWithLifecycle()
 
-  var isAssistantDialogOpen by remember { mutableStateOf(false) }
+  val isAutoTafseerAudioEnabled by viewModel.isAutoTafseerAudioEnabled.collectAsStateWithLifecycle()
+  val playingTafseerAyah by viewModel.playingTafseerAyah.collectAsStateWithLifecycle()
+  val favoriteAyahs by viewModel.favoriteAyahs.collectAsStateWithLifecycle()
+  val favoriteAyahsList by viewModel.allFavoritesList.collectAsStateWithLifecycle(initialValue = emptyList())
+  val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
+  val themeColors by viewModel.themeColors.collectAsStateWithLifecycle()
+  val khatmahCurrentJuz by viewModel.khatmahCurrentJuz.collectAsStateWithLifecycle()
+  val isPrayerNotificationsEnabled by viewModel.isPrayerNotificationsEnabled.collectAsStateWithLifecycle()
 
-  // Permissions launcher
-  val permissionLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestMultiplePermissions()
-  ) { permissions ->
-    val locationGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-        permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-    if (locationGranted) {
-      viewModel.refreshLocation()
-    }
-  }
+  var isVoiceAssistantOpen by remember { mutableStateOf(false) }
+  var isSettingsDialogOpen by remember { mutableStateOf(false) }
 
-  LaunchedEffect(Unit) {
-    val neededPermissions = mutableListOf(
-      Manifest.permission.ACCESS_FINE_LOCATION,
-      Manifest.permission.ACCESS_COARSE_LOCATION,
-      Manifest.permission.RECORD_AUDIO
-    )
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      neededPermissions.add(Manifest.permission.POST_NOTIFICATIONS)
-    }
-    permissionLauncher.launch(neededPermissions.toTypedArray())
-  }
-
-  // If a Surah is opened for reading, show reader screen
+  // If a Surah is opened, show SurahReaderScreen with BackHandler
   if (selectedSurah != null) {
     SurahReaderScreen(
       surah = selectedSurah!!,
@@ -117,209 +108,187 @@ fun MainAppContent(viewModel: QuranViewModel) {
       fontSize = readerFontSize,
       targetAyah = targetAyahNumber,
       onBack = { viewModel.closeSurahReader() },
-      onPlayAyah = { surah, ayahNum -> viewModel.playAyahAudio(surah, ayahNum) },
+      onPlayAyah = { s, a -> viewModel.playAyahAudio(s, a) },
       onTogglePlayPause = { viewModel.toggleAudioPlayPause() },
-      onToggleBookmark = { sNum, aNum -> viewModel.toggleBookmark(sNum, aNum) },
+      onToggleBookmark = { s, a -> viewModel.toggleBookmark(s, a) },
       onNextSurah = { viewModel.nextSurah() },
       onPreviousSurah = { viewModel.previousSurah() },
       onIncreaseFontSize = { viewModel.increaseFontSize() },
       onDecreaseFontSize = { viewModel.decreaseFontSize() },
-      onSetPlaybackMode = { viewModel.setPlaybackMode(it) }
+      onSetPlaybackMode = { mode -> viewModel.setPlaybackMode(mode) },
+      onSpeakTafseer = { tafseerText -> viewModel.speakText(tafseerText) },
+      isAutoTafseerAudioEnabled = isAutoTafseerAudioEnabled,
+      onToggleAutoTafseerAudio = { viewModel.toggleAutoTafseerAudio() },
+      playingTafseerAyah = playingTafseerAyah,
+      onToggleTafseerAudio = { ayahNum ->
+        val s = selectedSurah
+        if (s != null) {
+          viewModel.toggleTafseerAudio(s.number, ayahNum)
+        }
+      },
+      favoriteAyahs = favoriteAyahs,
+      onToggleFavorite = { s, a -> viewModel.toggleFavorite(s, a) },
+      themeMode = appThemeMode,
+      themeBgColor = themeColors.bgHex,
+      themeTextColor = themeColors.textHex,
+      themeCardColor = themeColors.cardHex,
+      isTajweedEnabled = themeColors.isTajweedEnabled,
+      onOpenSettings = { isSettingsDialogOpen = true }
     )
   } else {
     Scaffold(
+      modifier = Modifier.fillMaxSize(),
+      containerColor = Color(themeColors.bgHex),
       topBar = {
-        Surface(
-          color = IslamicGreen,
-          shadowElevation = 4.dp
-        ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .statusBarsPadding()
-              .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
+        TopAppBar(
+          title = {
             Column {
               Text(
                 text = "القرآن الكريم والقبلة",
-                fontSize = 19.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
               )
               Text(
-                text = "مواقيت الصلاة • الأذان • المساعد الإسلامي",
+                text = "تلاوة • تفسير • أذان • مواقيت الصلاة",
                 fontSize = 11.sp,
                 color = IslamicGold
               )
             }
+          },
+          actions = {
 
-            // Quick Assistant Voice Trigger
+            // Quick Jump to Bookmark / Last Read
+            if (bookmarkedAyahs.isNotEmpty()) {
+              IconButton(
+                onClick = {
+                  val firstBm = bookmarkedAyahs.firstOrNull()
+                  if (firstBm != null) {
+                    val parts = firstBm.split(":")
+                    if (parts.size == 2) {
+                      val sNum = parts[0].toIntOrNull() ?: 1
+                      val aNum = parts[1].toIntOrNull() ?: 1
+                      viewModel.openSurahAtAyah(sNum, aNum)
+                    }
+                  }
+                },
+                modifier = Modifier.testTag("bookmark_jump_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Bookmark,
+                  contentDescription = "متابعة القراءة من العلامة المرجعية",
+                  tint = IslamicGold
+                )
+              }
+            }
+
+            // Settings Dialog Button (مكان الإعدادات الشاملة)
             IconButton(
-              onClick = { isAssistantDialogOpen = true },
-              modifier = Modifier
-                .clip(CircleShape)
-                .background(IslamicGold.copy(alpha = 0.2f))
-                .testTag("top_assistant_button")
+              onClick = { isSettingsDialogOpen = true },
+              modifier = Modifier.testTag("main_settings_button")
             ) {
               Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = "المساعد الذكي",
+                imageVector = Icons.Default.Settings,
+                contentDescription = "الإعدادات العامة والمظهر",
+                tint = Color.White
+              )
+            }
+
+            // Voice Assistant Button
+            IconButton(
+              onClick = { isVoiceAssistantOpen = true },
+              modifier = Modifier.testTag("voice_assistant_top_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = "المساعد الصوتي الذكي",
                 tint = IslamicGold
               )
             }
-          }
-        }
+          },
+          colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = IslamicGreen,
+            titleContentColor = Color.White
+          )
+        )
       },
       bottomBar = {
-        Column {
-          // Mini Quran Audio Player Bar if playing
-          if (quranPlayerState.currentSurah != null) {
-            Surface(
-              color = IslamicGreen,
-              shadowElevation = 8.dp,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.weight(1f)
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.MusicNote,
-                    contentDescription = null,
-                    tint = IslamicGold,
-                    modifier = Modifier.size(20.dp)
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Column {
-                    Text(
-                      text = "سورة ${quranPlayerState.currentSurah?.nameArabic} (الآية ${quranPlayerState.currentAyahNumber})",
-                      fontSize = 13.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = Color.White
-                    )
-                    Text(
-                      text = quranPlayerState.selectedReciter.nameArabic,
-                      fontSize = 11.sp,
-                      color = Color.White.copy(alpha = 0.8f)
-                    )
-                  }
+        NavigationBar(
+          containerColor = Color.White,
+          tonalElevation = 8.dp
+        ) {
+          AppTab.entries.forEach { tab ->
+            val isSelected = selectedTab == tab
+            NavigationBarItem(
+              selected = isSelected,
+              onClick = { viewModel.selectTab(tab) },
+              icon = {
+                val icon = when (tab) {
+                  AppTab.QURAN -> Icons.Default.MenuBook
+                  AppTab.PRAYERS -> Icons.Default.AccessTime
+                  AppTab.QIBLA -> Icons.Default.Explore
+                  AppTab.AUDIO -> Icons.Default.Headphones
+                  AppTab.SEARCH -> Icons.Default.FavoriteBorder
                 }
-
-                Row {
-                  IconButton(onClick = { viewModel.audioPlayerManager.previousAyah() }) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "السابق", tint = Color.White)
-                  }
-                  IconButton(onClick = { viewModel.toggleAudioPlayPause() }) {
-                    Icon(
-                      imageVector = if (quranPlayerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                      contentDescription = if (quranPlayerState.isPlaying) "إيقاف" else "تشغيل",
-                      tint = IslamicGold
-                    )
-                  }
-                  IconButton(onClick = { viewModel.audioPlayerManager.nextAyah() }) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "التالي", tint = Color.White)
-                  }
-                }
-              }
-            }
-          }
-
-          // Main Navigation Bar
-          NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
-          ) {
-            NavigationBarItem(
-              selected = selectedTab == AppTab.QURAN,
-              onClick = { viewModel.selectTab(AppTab.QURAN) },
-              icon = { Icon(Icons.Default.MenuBook, contentDescription = "المصحف") },
-              label = { Text(AppTab.QURAN.title) },
+                Icon(
+                  imageVector = icon,
+                  contentDescription = tab.title,
+                  tint = if (isSelected) IslamicGreen else Color.Gray
+                )
+              },
+              label = {
+                Text(
+                  text = when (tab) {
+                    AppTab.QURAN -> "المصحف"
+                    AppTab.PRAYERS -> "المواقيت"
+                    AppTab.QIBLA -> "القبلة"
+                    AppTab.AUDIO -> "التلاوات"
+                    AppTab.SEARCH -> "الأذكار"
+                  },
+                  fontSize = 11.sp,
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                  color = if (isSelected) IslamicGreen else Color.Gray
+                )
+              },
               colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = IslamicGreen,
-                selectedTextColor = IslamicGreen,
-                indicatorColor = IslamicGreen.copy(alpha = 0.15f)
-              ),
-              modifier = Modifier.testTag("tab_quran")
-            )
-
-            NavigationBarItem(
-              selected = selectedTab == AppTab.PRAYERS,
-              onClick = { viewModel.selectTab(AppTab.PRAYERS) },
-              icon = { Icon(Icons.Default.AccessTime, contentDescription = "المواقيت") },
-              label = { Text(AppTab.PRAYERS.title) },
-              colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = IslamicGreen,
-                selectedTextColor = IslamicGreen,
-                indicatorColor = IslamicGreen.copy(alpha = 0.15f)
-              ),
-              modifier = Modifier.testTag("tab_prayers")
-            )
-
-            NavigationBarItem(
-              selected = selectedTab == AppTab.QIBLA,
-              onClick = { viewModel.selectTab(AppTab.QIBLA) },
-              icon = { Icon(Icons.Default.Explore, contentDescription = "القبلة") },
-              label = { Text(AppTab.QIBLA.title) },
-              colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = IslamicGreen,
-                selectedTextColor = IslamicGreen,
-                indicatorColor = IslamicGreen.copy(alpha = 0.15f)
-              ),
-              modifier = Modifier.testTag("tab_qibla")
-            )
-
-            NavigationBarItem(
-              selected = selectedTab == AppTab.AUDIO,
-              onClick = { viewModel.selectTab(AppTab.AUDIO) },
-              icon = { Icon(Icons.Default.Headphones, contentDescription = "التلاوات") },
-              label = { Text(AppTab.AUDIO.title) },
-              colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = IslamicGreen,
-                selectedTextColor = IslamicGreen,
-                indicatorColor = IslamicGreen.copy(alpha = 0.15f)
-              ),
-              modifier = Modifier.testTag("tab_audio")
-            )
-
-            NavigationBarItem(
-              selected = selectedTab == AppTab.SEARCH,
-              onClick = { viewModel.selectTab(AppTab.SEARCH) },
-              icon = { Icon(Icons.Default.Spa, contentDescription = "الأذكار والسبحة") },
-              label = { Text(AppTab.SEARCH.title) },
-              colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = IslamicGreen,
-                selectedTextColor = IslamicGreen,
-                indicatorColor = IslamicGreen.copy(alpha = 0.15f)
-              ),
-              modifier = Modifier.testTag("tab_search")
+                indicatorColor = IslamicGreen.copy(alpha = 0.12f)
+              )
             )
           }
         }
       },
       floatingActionButton = {
         FloatingActionButton(
-          onClick = { isAssistantDialogOpen = true },
-          containerColor = IslamicGold,
-          contentColor = Color.Black,
-          modifier = Modifier.testTag("fab_voice_assistant")
+          onClick = { isVoiceAssistantOpen = true },
+          containerColor = IslamicGreen,
+          contentColor = IslamicGold,
+          shape = CircleShape,
+          modifier = Modifier.testTag("voice_assistant_fab")
         ) {
-          Icon(Icons.Default.Mic, contentDescription = "المساعد الصوتي والإسلامي")
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.Mic,
+              contentDescription = "المساعد الصوتي الذكي",
+              tint = IslamicGold
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "المساعد الذكي",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = Color.White
+            )
+          }
         }
       }
-    ) { paddingValues ->
+    ) { innerPadding ->
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .padding(paddingValues)
+          .padding(innerPadding)
       ) {
         when (selectedTab) {
           AppTab.QURAN -> {
@@ -331,51 +300,64 @@ fun MainAppContent(viewModel: QuranViewModel) {
                 viewModel.playAyahAudio(surah, 1)
               },
               onAyahClick = { sNum, aNum -> viewModel.openSurahAtAyah(sNum, aNum) },
-              onSearchAyahs = { query -> viewModel.searchAyahs(query) }
+              onSearchAyahs = { query -> viewModel.searchAyahs(query) },
+              favoriteAyahsList = favoriteAyahsList,
+              onRemoveFavorite = { s, a -> viewModel.removeFavorite(s, a) },
+              userLocation = userLocation,
+              prayerTimes = prayerTimes,
+              qiblaState = qiblaState,
+              onOpenPrayersTab = { viewModel.selectTab(AppTab.PRAYERS) },
+              onOpenQiblaTab = { viewModel.selectTab(AppTab.QIBLA) }
             )
           }
+
           AppTab.PRAYERS -> {
             PrayerTimesScreen(
               prayerTimes = prayerTimes,
               userLocation = userLocation,
-              selectedMethod = selectedMethod,
+              selectedMethod = selectedCalculationMethod,
               adhanPlayerState = adhanPlayerState,
               onRefreshLocation = { viewModel.refreshLocation() },
-              onMethodChange = { viewModel.setCalculationMethod(it) },
+              onMethodChange = { method -> viewModel.setCalculationMethod(method) },
               onToggleAdhan = { viewModel.toggleAdhanPlayPause() },
-              onSelectCity = { viewModel.selectPredefinedCity(it) },
+              onSelectCity = { city -> viewModel.selectPredefinedCity(city) },
               minuteOffsets = minuteOffsets,
               onAdjustOffset = { name, delta -> viewModel.adjustPrayerOffset(name, delta) },
-              onResetOffsets = { viewModel.resetPrayerOffsets() }
+              onResetOffsets = { viewModel.resetPrayerOffsets() },
+              onSelectVoice = { viewModel.setAdhanVoice(it) },
+              isNotificationsEnabled = isPrayerNotificationsEnabled,
+              onToggleNotifications = { viewModel.setPrayerNotificationsEnabled(it) },
+              onTestNotification = { viewModel.triggerTestPrayerNotification() }
             )
           }
+
           AppTab.QIBLA -> {
             QiblaScreen(qiblaState = qiblaState)
           }
+
           AppTab.AUDIO -> {
             AudioScreen(
               playerState = quranPlayerState,
               surahs = viewModel.surahsList,
-              onReciterSelected = { viewModel.setReciter(it) },
-              onPlaySurah = { surah, ayah ->
-                viewModel.playAyahAudio(surah, ayah)
-              },
+              onPlaySurah = { surah -> viewModel.playAyahAudio(surah, 1) },
               onTogglePlayPause = { viewModel.toggleAudioPlayPause() },
-              onNextAyah = { viewModel.audioPlayerManager.nextAyah() },
-              onPreviousAyah = { viewModel.audioPlayerManager.previousAyah() }
+              onNextAyah = { viewModel.nextAudioAyah() },
+              onPreviousAyah = { viewModel.previousAudioAyah() },
+              onSelectReciter = { reciter -> viewModel.audioPlayerManager.setReciter(reciter) }
             )
           }
+
           AppTab.SEARCH -> {
             SearchAndStoriesScreen(
               azkarList = azkarList,
-              currentCategory = currentCategory,
+              currentCategory = azkarCategory,
               tasbihCount = tasbihCount,
               selectedTasbihPhrase = selectedTasbihPhrase,
-              onCategorySelected = { viewModel.selectAzkarCategory(it) },
-              onIncrementZikr = { viewModel.incrementZikrCount(it) },
+              onCategorySelected = { cat -> viewModel.selectAzkarCategory(cat) },
+              onIncrementZikr = { id -> viewModel.incrementZikrCount(id) },
               onIncrementTasbih = { viewModel.incrementTasbih() },
               onResetTasbih = { viewModel.resetTasbih() },
-              onTasbihPhraseSelected = { viewModel.setTasbihPhrase(it) }
+              onTasbihPhraseSelected = { phrase -> viewModel.setTasbihPhrase(phrase) }
             )
           }
         }
@@ -383,24 +365,60 @@ fun MainAppContent(viewModel: QuranViewModel) {
     }
   }
 
-  // Voice & Islamic AI Assistant Dialog
+  // Voice Assistant Dialog
   VoiceAssistantDialog(
-    isOpen = isAssistantDialogOpen,
+    isOpen = isVoiceAssistantOpen,
     aiMessages = aiMessages,
     isThinking = isAiThinking,
-    isTtsSpeaking = isTtsSpeaking,
+    isTtsSpeaking = false,
     isVoiceEnabled = isAiVoiceEnabled,
-    onDismiss = {
-      isAssistantDialogOpen = false
-      viewModel.ttsManager.stop()
-    },
-    onSendMessage = { query ->
-      viewModel.handleVoiceCommand(query) { tabIdx ->
-        isAssistantDialogOpen = false
+    onDismiss = { isVoiceAssistantOpen = false },
+    onSendMessage = { q ->
+      viewModel.handleVoiceCommand(q) { tabIdx ->
+        // Tab handled inside viewModel
       }
     },
-    onStopTts = { viewModel.ttsManager.stop() },
-    onSpeakText = { text -> viewModel.toggleSpeakMessage(text) },
+    onStopTts = { viewModel.stopTts() },
+    onSpeakText = { t -> viewModel.speakText(t) },
     onToggleVoice = { viewModel.toggleAiVoice() }
   )
+
+
+  // Unified Settings Dialog (مكان الإعدادات الشاملة المجمعة)
+  SettingsDialog(
+    isOpen = isSettingsDialogOpen,
+    currentTheme = appThemeMode,
+    fontSize = readerFontSize,
+    isAutoTafseerAudioEnabled = isAutoTafseerAudioEnabled,
+    selectedCalculationMethod = selectedCalculationMethod,
+    isAiVoiceEnabled = isAiVoiceEnabled,
+    onDismiss = { isSettingsDialogOpen = false },
+    onSelectTheme = { viewModel.setAppTheme(it) },
+    onFontSizeChange = { viewModel.setReaderFontSize(it) },
+    onIncreaseFontSize = { viewModel.increaseFontSize() },
+    onDecreaseFontSize = { viewModel.decreaseFontSize() },
+    onResetFontSize = { viewModel.resetFontSize() },
+    onToggleAutoTafseerAudio = { viewModel.toggleAutoTafseerAudio() },
+    onSelectCalculationMethod = { viewModel.setCalculationMethod(it) },
+    onToggleAiVoice = { viewModel.toggleAiVoice() },
+    selectedAdhanVoice = adhanPlayerState.selectedVoice,
+    isAdhanPlaying = adhanPlayerState.isPlaying,
+    onSelectAdhanVoice = { viewModel.setAdhanVoice(it) },
+    onTogglePlayAdhan = { viewModel.toggleAdhanPlayPause() },
+    khatmahCurrentJuz = khatmahCurrentJuz,
+    onIncrementKhatmah = { viewModel.incrementKhatmah() },
+    onResetKhatmah = { viewModel.resetKhatmah() },
+    themeColors = themeColors,
+    onSelectThemeIndex = { viewModel.setThemeByIndex(it) },
+    onBgRgbChange = { r, g, b -> viewModel.setBgRgb(r, g, b) },
+    onTextRgbChange = { r, g, b -> viewModel.setTextRgb(r, g, b) },
+    onToggleTajweed = { viewModel.setTajweedEnabled(it) },
+    onBgSliderChange = { hue, isDark -> viewModel.updateBackgroundSlider(hue, isDark) },
+    onTextSliderChange = { hue -> viewModel.updateTextSlider(hue) },
+    onToggleBgDark = { isDark -> viewModel.toggleBackgroundDark(isDark) },
+    isPrayerNotificationsEnabled = isPrayerNotificationsEnabled,
+    onTogglePrayerNotifications = { viewModel.setPrayerNotificationsEnabled(it) },
+    onTestPrayerNotification = { viewModel.triggerTestPrayerNotification() }
+  )
 }
+

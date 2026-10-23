@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import com.example.R
-import com.example.model.Ayah
 import com.example.model.Surah
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +59,7 @@ class AudioPlayerManager(private val context: Context) {
   val state: StateFlow<QuranPlayerState> = _state.asStateFlow()
 
   var onSurahCompleted: ((Surah) -> Unit)? = null
+  var onAyahCompletedCallback: ((Surah, Int) -> Unit)? = null
 
   fun setPlaybackMode(mode: PlaybackMode) {
     _state.value = _state.value.copy(playbackMode = mode)
@@ -166,6 +166,7 @@ class AudioPlayerManager(private val context: Context) {
   }
 
   private fun onAyahCompleted(surah: Surah, ayahNumber: Int) {
+    onAyahCompletedCallback?.invoke(surah, ayahNumber)
     when (_state.value.playbackMode) {
       PlaybackMode.SINGLE_AYAH -> {
         stopAudio()
@@ -226,31 +227,22 @@ class AudioPlayerManager(private val context: Context) {
   fun stopAudio() {
     stopProgressTracking()
     try {
-      mediaPlayer?.apply {
-        if (isPlaying) stop()
-        reset()
-        release()
-      }
+      mediaPlayer?.stop()
+      mediaPlayer?.reset()
+      mediaPlayer?.release()
     } catch (_: Exception) {}
     mediaPlayer = null
-    _state.value = _state.value.copy(
-      isPlaying = false,
-      isBuffering = false,
-      currentPositionMs = 0
-    )
+    _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
   }
 
   private fun startProgressTracking() {
-    stopProgressTracking()
+    progressJob?.cancel()
     progressJob = scope.launch {
-      while (isActive) {
-        val player = mediaPlayer
-        if (player != null && player.isPlaying) {
-          _state.value = _state.value.copy(
-            currentPositionMs = player.currentPosition,
-            durationMs = player.duration
-          )
-        }
+      while (isActive && mediaPlayer != null && _state.value.isPlaying) {
+        try {
+          val pos = mediaPlayer?.currentPosition ?: 0
+          _state.value = _state.value.copy(currentPositionMs = pos)
+        } catch (_: Exception) {}
         delay(500)
       }
     }
@@ -263,13 +255,11 @@ class AudioPlayerManager(private val context: Context) {
 
   private fun ensureAudibleVolume() {
     try {
-      val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-      audioManager?.let { am ->
-        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        if (current <= 1 && max > 0) {
-          am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.75).toInt().coerceAtLeast(1), 0)
-        }
+      val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+      val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+      if (current < (max * 0.4)) {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.7).toInt(), 0)
       }
     } catch (_: Exception) {}
   }

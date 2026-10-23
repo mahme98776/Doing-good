@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,9 +24,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.QuranRepository
+import com.example.data.local.QuranRoomRepository
 import com.example.model.Surah
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
+
+enum class QuranBrowseMode(val title: String) {
+  SURAHS("السور (١١٤)"),
+  JUZ("الأجزاء (٣٠)"),
+  HIZB("الأحزاب (٦٠)"),
+  FAVORITES("المفضلة ❤️")
+}
 
 @Composable
 fun QuranListScreen(
@@ -34,10 +43,18 @@ fun QuranListScreen(
   onPlaySurah: (Surah) -> Unit,
   onAyahClick: (Int, Int) -> Unit,
   onSearchAyahs: (String) -> List<QuranRepository.AyahSearchResult>,
+  favoriteAyahsList: List<com.example.data.local.FavoriteAyahEntity> = emptyList(),
+  onRemoveFavorite: (Int, Int) -> Unit = { _, _ -> },
+  userLocation: com.example.location.UserLocation? = null,
+  prayerTimes: com.example.model.PrayerTimes? = null,
+  qiblaState: com.example.compass.QiblaState? = null,
+  onOpenPrayersTab: () -> Unit = {},
+  onOpenQiblaTab: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   var searchQuery by remember { mutableStateOf("") }
-  var selectedFilterTab by remember { mutableIntStateOf(0) } // 0: All, 1: Surahs, 2: Ayahs
+  var browseMode by remember { mutableStateOf(QuranBrowseMode.SURAHS) }
+  var selectedFilterTab by remember { mutableIntStateOf(0) }
 
   val cleanQuery = remember(searchQuery) {
     QuranRepository.normalizeArabic(searchQuery)
@@ -69,7 +86,7 @@ fun QuranListScreen(
   ) {
     Spacer(modifier = Modifier.height(10.dp))
 
-    // 1. Unified Search Bar
+    // Unified Search Bar
     OutlinedTextField(
       value = searchQuery,
       onValueChange = { searchQuery = it },
@@ -93,9 +110,144 @@ fun QuranListScreen(
       )
     )
 
-    Spacer(modifier = Modifier.height(10.dp))
+    // Main Screen Location & Prayer Times & Qibla Banner
+    if (searchQuery.isBlank() && prayerTimes != null) {
+      Spacer(modifier = Modifier.height(10.dp))
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+      ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+          // City and Next Prayer Header
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Default.LocationOn, contentDescription = null, tint = IslamicGreen, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = userLocation?.cityName ?: "موقعك الحالي",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+            }
 
-    // 2. Filter chips when searching
+            val nextTime = when (prayerTimes.nextPrayerName) {
+              "الفجر" -> prayerTimes.fajr
+              "الشروق" -> prayerTimes.sunrise
+              "الظهر" -> prayerTimes.dhuhr
+              "العصر" -> prayerTimes.asr
+              "المغرب" -> prayerTimes.maghrib
+              "العشاء" -> prayerTimes.isha
+              else -> prayerTimes.fajr
+            }
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = IslamicGold.copy(alpha = 0.15f)
+            ) {
+              Text(
+                text = "الصلاة القادمة: ${prayerTimes.nextPrayerName} ($nextTime)",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF795548),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          // Mini Prayer times row & Qibla
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text("الفجر ${prayerTimes.fajr}", fontSize = 10.sp, color = Color.Gray)
+              Text("•", fontSize = 10.sp, color = Color.LightGray)
+              Text("الظهر ${prayerTimes.dhuhr}", fontSize = 10.sp, color = Color.Gray)
+              Text("•", fontSize = 10.sp, color = Color.Gray)
+              Text("العصر ${prayerTimes.asr}", fontSize = 10.sp, color = Color.Gray)
+              Text("•", fontSize = 10.sp, color = Color.Gray)
+              Text("المغرب ${prayerTimes.maghrib}", fontSize = 10.sp, color = Color.Gray)
+              Text("•", fontSize = 10.sp, color = Color.Gray)
+              Text("العشاء ${prayerTimes.isha}", fontSize = 10.sp, color = Color.Gray)
+            }
+          }
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          // Qibla direction glance
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.clickable { onOpenQiblaTab() }
+            ) {
+              Icon(Icons.Default.Explore, contentDescription = null, tint = IslamicGold, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              val qAngle = qiblaState?.qiblaDirection?.toInt() ?: 136
+              Text(
+                text = "القبلة: $qAngle° نحو مكة المكرمة",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = IslamicGreen
+              )
+            }
+
+            TextButton(
+              onClick = onOpenPrayersTab,
+              contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+            ) {
+              Text("كل المواقيت والأذان ←", fontSize = 11.sp, color = IslamicGreen)
+            }
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    // Browse Mode Selector (السور / الأجزاء / الأحزاب)
+    if (searchQuery.isBlank()) {
+      TabRow(
+        selectedTabIndex = browseMode.ordinal,
+        containerColor = Color.Transparent,
+        contentColor = IslamicGreen,
+        divider = {}
+      ) {
+        QuranBrowseMode.entries.forEach { mode ->
+          val isSelected = browseMode == mode
+          Tab(
+            selected = isSelected,
+            onClick = { browseMode = mode },
+            text = {
+              Text(
+                text = mode.title,
+                fontSize = 13.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (isSelected) IslamicGreen else Color.Gray
+              )
+            }
+          )
+        }
+      }
+      Spacer(modifier = Modifier.height(8.dp))
+    }
+
+    // Filter chips when searching
     if (searchQuery.isNotBlank()) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -130,51 +282,15 @@ fun QuranListScreen(
         )
       }
       Spacer(modifier = Modifier.height(8.dp))
-    } else {
-      // Index Header in normal state
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = "سور القرآن الكريم (${surahs.size} سورة)",
-          fontSize = 15.sp,
-          fontWeight = FontWeight.Bold,
-          color = IslamicGreen
-        )
-        Surface(
-          shape = RoundedCornerShape(8.dp),
-          color = IslamicGold.copy(alpha = 0.15f)
-        ) {
-          Text(
-            text = "مرتبة حسب ترتيب المصحف",
-            fontSize = 11.sp,
-            color = Color(0xFF6D4C41),
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-          )
-        }
-      }
-      Spacer(modifier = Modifier.height(8.dp))
     }
 
-    // 3. Main Results List
+    // Main Content List
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       contentPadding = PaddingValues(bottom = 85.dp)
     ) {
-      if (searchQuery.isBlank()) {
-        // Show all 114 Surahs ordered by Mushaf sequence
-        items(surahs, key = { it.number }) { surah ->
-          SurahCardItem(
-            surah = surah,
-            onClick = { onSurahClick(surah) },
-            onPlayClick = { onPlaySurah(surah) }
-          )
-        }
-      } else {
+      if (searchQuery.isNotBlank()) {
         val showSurahs = selectedFilterTab == 0 || selectedFilterTab == 1
         val showAyahs = selectedFilterTab == 0 || selectedFilterTab == 2
 
@@ -199,13 +315,12 @@ fun QuranListScreen(
 
         if (showAyahs && matchingAyahs.isNotEmpty()) {
           item {
-            Spacer(modifier = Modifier.height(6.dp))
             Text(
-              text = "الآيات الكريمة التي تحتوي على '${searchQuery.trim()}' (${matchingAyahs.size} آية)",
+              text = "الآيات الكريمة المطابقة (${matchingAyahs.size})",
               fontSize = 14.sp,
               fontWeight = FontWeight.Bold,
               color = IslamicGold,
-              modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+              modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
             )
           }
           items(matchingAyahs, key = { "ayah_${it.surahNumber}_${it.ayahNumber}" }) { result ->
@@ -216,41 +331,157 @@ fun QuranListScreen(
           }
         }
 
-        if ((showSurahs && matchingSurahs.isEmpty()) && (showAyahs && matchingAyahs.isEmpty())) {
+        if (matchingSurahs.isEmpty() && matchingAyahs.isEmpty()) {
           item {
-            Card(
+            Box(
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 24.dp),
-              shape = RoundedCornerShape(16.dp),
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                .padding(vertical = 40.dp),
+              contentAlignment = Alignment.Center
             ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-              ) {
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                   imageVector = Icons.Default.SearchOff,
                   contentDescription = null,
                   tint = Color.Gray,
                   modifier = Modifier.size(48.dp)
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                  text = "لم يتم العثور على نتائج تطابق '$searchQuery'",
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 15.sp,
-                  color = MaterialTheme.colorScheme.onSurface
+                  text = "لا توجد نتائج مطابقة لبحثك",
+                  fontSize = 14.sp,
+                  color = Color.Gray
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                  text = "تأكد من كتابة الكلمة بشكل صحيح، أو ابحث باسم السورة أو رقمها.",
-                  fontSize = 12.sp,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  textAlign = TextAlign.Center
-                )
+              }
+            }
+          }
+        }
+      } else {
+        // Normal View by selected Browse Mode
+        when (browseMode) {
+          QuranBrowseMode.SURAHS -> {
+            items(surahs, key = { it.number }) { surah ->
+              SurahCardItem(
+                surah = surah,
+                onClick = { onSurahClick(surah) },
+                onPlayClick = { onPlaySurah(surah) }
+              )
+            }
+          }
+
+          QuranBrowseMode.JUZ -> {
+            // 30 Juz items with contained surahs
+            items(30) { index ->
+              val juzNumber = index + 1
+              val juzTitle = QuranRoomRepository.getJuzTitle(juzNumber)
+              val surahsInJuz = surahs.filter { QuranRoomRepository.getJuzForSurah(it.number) == juzNumber }
+
+              JuzCardItem(
+                juzNumber = juzNumber,
+                juzTitle = juzTitle,
+                surahs = surahsInJuz,
+                onSurahClick = onSurahClick
+              )
+            }
+          }
+
+          QuranBrowseMode.HIZB -> {
+            // 60 Hizb items
+            items(60) { index ->
+              val hizbNumber = index + 1
+              val associatedJuz = ((hizbNumber - 1) / 2) + 1
+              val startSurah = surahs.firstOrNull { QuranRoomRepository.getHizbForSurah(it.number) == hizbNumber }
+                ?: surahs.firstOrNull { QuranRoomRepository.getJuzForSurah(it.number) == associatedJuz }
+                ?: surahs[0]
+
+              HizbCardItem(
+                hizbNumber = hizbNumber,
+                associatedJuz = associatedJuz,
+                startSurah = startSurah,
+                onClick = { onSurahClick(startSurah) }
+              )
+            }
+          }
+
+          QuranBrowseMode.FAVORITES -> {
+            if (favoriteAyahsList.isEmpty()) {
+              item {
+                Card(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 30.dp),
+                  shape = RoundedCornerShape(16.dp),
+                  colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                ) {
+                  Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.FavoriteBorder,
+                      contentDescription = null,
+                      tint = Color(0xFFE91E63),
+                      modifier = Modifier.size(54.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                      text = "لا توجد آيات مفضلة محفوظة حالياً",
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 16.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                      text = "اضغط على رمز القلب ❤️ بجانب أي آية أثناء القراءة لحفظها والرجوع إليها بسهولة في أي وقت.",
+                      fontSize = 13.sp,
+                      color = Color.Gray,
+                      textAlign = TextAlign.Center
+                    )
+                  }
+                }
+              }
+            } else {
+              items(favoriteAyahsList, key = { "${it.surahNumber}_${it.ayahNumber}" }) { fav ->
+                Card(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onAyahClick(fav.surahNumber, fav.ayahNumber) },
+                  shape = RoundedCornerShape(14.dp),
+                  colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                  elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                  Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Text(
+                        text = "سورة ${fav.surahNameArabic} - الآية [${fav.ayahNumber}]",
+                        fontWeight = FontWeight.Bold,
+                        color = IslamicGreen,
+                        fontSize = 15.sp
+                      )
+                      IconButton(
+                        onClick = { onRemoveFavorite(fav.surahNumber, fav.ayahNumber) },
+                        modifier = Modifier.size(32.dp)
+                      ) {
+                        Icon(
+                          imageVector = Icons.Default.Favorite,
+                          contentDescription = "إزالة من المفضلة",
+                          tint = Color(0xFFE91E63)
+                        )
+                      }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                      text = "﴿ ${fav.ayahText.trim()} ﴾",
+                      fontSize = 18.sp,
+                      lineHeight = 30.sp,
+                      textAlign = TextAlign.Right,
+                      modifier = Modifier.fillMaxWidth()
+                    )
+                  }
+                }
               }
             }
           }
@@ -266,6 +497,9 @@ fun SurahCardItem(
   onClick: () -> Unit,
   onPlayClick: () -> Unit
 ) {
+  val juz = QuranRoomRepository.getJuzForSurah(surah.number)
+  val hizb = QuranRoomRepository.getHizbForSurah(surah.number)
+
   Card(
     modifier = Modifier
       .fillMaxWidth()
@@ -286,18 +520,18 @@ fun SurahCardItem(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.weight(1f)
       ) {
-        // Surah Order Badge
+        // Surah Order Badge (كبير وواضح)
         Box(
           modifier = Modifier
-            .size(42.dp)
+            .size(46.dp)
             .clip(CircleShape)
             .background(IslamicGreen.copy(alpha = 0.1f))
-            .border(1.dp, IslamicGreen.copy(alpha = 0.3f), CircleShape),
+            .border(1.5.dp, IslamicGreen.copy(alpha = 0.4f), CircleShape),
           contentAlignment = Alignment.Center
         ) {
           Text(
             text = "${surah.number}",
-            fontSize = 15.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = IslamicGreen
           )
@@ -309,7 +543,7 @@ fun SurahCardItem(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
               text = "سورة ${surah.nameArabic}",
-              fontSize = 17.sp,
+              fontSize = 20.sp,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface
             )
@@ -320,7 +554,7 @@ fun SurahCardItem(
             ) {
               Text(
                 text = surah.revelationType,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (surah.revelationType == "مكية") IslamicGreen else Color(0xFF8D6E63),
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -329,9 +563,16 @@ fun SurahCardItem(
           }
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "${surah.nameEnglish} • ${surah.numberOfAyahs} آيات • صفحة ${surah.pageNumber}",
+            text = "الجزء $juz • الحزب $hizb • ${surah.numberOfAyahs} آيات • صـ ${surah.pageNumber}",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Spacer(modifier = Modifier.height(3.dp))
+          Text(
+            text = "الجزء $juz • الحزب $hizb",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = IslamicGold
           )
         }
       }
@@ -360,14 +601,164 @@ fun SurahCardItem(
 }
 
 @Composable
-fun AyahSearchResultCard(
-  result: QuranRepository.AyahSearchResult,
+fun JuzCardItem(
+  juzNumber: Int,
+  juzTitle: String,
+  surahs: List<Surah>,
+  onSurahClick: (Surah) -> Unit
+) {
+  Card(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("juz_card_$juzNumber"),
+    shape = RoundedCornerShape(14.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+  ) {
+    Column(modifier = Modifier.padding(14.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier = Modifier
+              .size(36.dp)
+              .clip(CircleShape)
+              .background(IslamicGold.copy(alpha = 0.15f))
+              .border(1.dp, IslamicGold, CircleShape),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = "$juzNumber",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              color = IslamicGold
+            )
+          }
+          Spacer(modifier = Modifier.width(10.dp))
+          Text(
+            text = juzTitle,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = IslamicGreen
+          )
+        }
+
+        Surface(
+          shape = RoundedCornerShape(6.dp),
+          color = IslamicGreen.copy(alpha = 0.08f)
+        ) {
+          Text(
+            text = "${surahs.size} سور",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = IslamicGreen,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+          )
+        }
+      }
+
+      if (surahs.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+          text = "السور المندرجة:",
+          fontSize = 11.sp,
+          color = Color.Gray
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          items(surahs) { s ->
+            SuggestionChip(
+              onClick = { onSurahClick(s) },
+              label = { Text("سورة ${s.nameArabic}", fontSize = 11.sp) }
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun HizbCardItem(
+  hizbNumber: Int,
+  associatedJuz: Int,
+  startSurah: Surah,
   onClick: () -> Unit
 ) {
   Card(
     modifier = Modifier
       .fillMaxWidth()
       .clickable(onClick = onClick)
+      .testTag("hizb_card_$hizbNumber"),
+    shape = RoundedCornerShape(14.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(14.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+          modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(IslamicGreen.copy(alpha = 0.1f))
+            .border(1.dp, IslamicGreen, CircleShape),
+          contentAlignment = Alignment.Center
+        ) {
+          Text(
+            text = "$hizbNumber",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = IslamicGreen
+          )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column {
+          Text(
+            text = "الحزب رقم $hizbNumber",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text = "الجزء $associatedJuz • البداية من سورة ${startSurah.nameArabic} (ص ${startSurah.pageNumber})",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+        contentDescription = "الانتقال للحزب",
+        tint = IslamicGreen,
+        modifier = Modifier.size(18.dp)
+      )
+    }
+  }
+}
+
+@Composable
+fun AyahSearchResultCard(
+  result: QuranRepository.AyahSearchResult,
+  onClick: () -> Unit
+) {
+  var isTafseerExpanded by remember { mutableStateOf(false) }
+
+  Card(
+    modifier = Modifier
+      .fillMaxWidth()
       .testTag("ayah_result_${result.surahNumber}_${result.ayahNumber}"),
     shape = RoundedCornerShape(14.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -378,7 +769,6 @@ fun AyahSearchResultCard(
         .fillMaxWidth()
         .padding(14.dp)
     ) {
-      // Header: Surah Name and Ayah Number
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -406,26 +796,39 @@ fun AyahSearchResultCard(
           )
         }
 
+        // Action Buttons: Open in Surah AND Toggle Quick Tafseer Right Here!
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            text = "عرض الآية",
-            fontSize = 11.sp,
-            color = IslamicGold,
-            fontWeight = FontWeight.Bold
-          )
-          Spacer(modifier = Modifier.width(2.dp))
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = null,
-            tint = IslamicGold,
-            modifier = Modifier.size(14.dp)
-          )
+          // Quick Tafseer toggle button
+          FilledTonalButton(
+            onClick = { isTafseerExpanded = !isTafseerExpanded },
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            modifier = Modifier.height(30.dp)
+          ) {
+            Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(14.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(if (isTafseerExpanded) "إخفاء التفسير" else "تفسير سريع", fontSize = 11.sp)
+          }
+
+          Spacer(modifier = Modifier.width(6.dp))
+
+          // Jump to Surah Button
+          Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(containerColor = IslamicGreen),
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+            modifier = Modifier.height(30.dp)
+          ) {
+            Text("فتح السورة", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(14.dp))
+          }
         }
       }
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Ayah Text
       Text(
         text = result.ayahText,
         fontSize = 17.sp,
@@ -433,8 +836,39 @@ fun AyahSearchResultCard(
         fontWeight = FontWeight.Normal,
         textAlign = TextAlign.Right,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable(onClick = onClick)
       )
+
+      if (isTafseerExpanded) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = IslamicGreen.copy(alpha = 0.06f),
+          border = androidx.compose.foundation.BorderStroke(1.dp, IslamicGreen.copy(alpha = 0.2f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+        ) {
+          Column(modifier = Modifier.padding(10.dp)) {
+            Text(
+              text = "التفسير الميسر:",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = IslamicGreen
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = com.example.data.TafseerRepository.getTafseer(result.surahNumber, result.ayahNumber),
+              fontSize = 13.sp,
+              lineHeight = 22.sp,
+              textAlign = TextAlign.Right,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+          }
+        }
+      }
     }
   }
 }
