@@ -11,5 +11,8 @@ data class IslamicVideo(
   val publishedAt: String = "مؤخراً",
   val category: String = "تلاوات خاشعة",
   val youtubeUrl: String = "https://www.youtube.com/watch?v=$id",
-  val description: String = ""
+  val description: String = "",
+  val directVideoUrl: String = "",
+  val isDownloaded: Boolean = false,
+  val localFilePath: String? = null
 )

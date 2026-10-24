@@ -37,9 +37,11 @@ import android.webkit.WebViewClient
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.YouTubeVideoRepository
 import com.example.model.IslamicVideo
+import com.example.ui.components.ExoVideoPlayerCard
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
 import com.example.util.NetworkConnectivityObserver
+import com.example.util.VideoDownloadManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -240,139 +242,17 @@ fun VideoFeedScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(top = 8.dp, bottom = 80.dp)
       ) {
-        // Active In-App Video Player (المشغل المدمج داخل التطبيق مباشرة)
+        // Active In-App Video Player (ExoPlayer مع التبديل التلقائي لمتصفح النظام)
         activeInAppVideo?.let { playingVideo ->
           item(key = "active_in_app_player") {
-            Card(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
-              shape = RoundedCornerShape(16.dp),
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-            ) {
-              Column {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Color.Black)
-                ) {
-                  AndroidView(
-                    factory = { ctx ->
-                      WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.loadWithOverviewMode = true
-                        settings.useWideViewPort = true
-                        webChromeClient = WebChromeClient()
-                        webViewClient = object : WebViewClient() {
-                          override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
-                            super.onReceivedError(view, errorCode, description, failingUrl)
-                            // Fallback to YouTube app if player fails
-                            YouTubeVideoRepository.openYouTubeVideo(ctx, playingVideo.id)
-                          }
-                        }
-                        val html = """
-                          <!DOCTYPE html>
-                          <html>
-                          <head>
-                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                            <style>
-                              * { margin:0; padding:0; background:#000; }
-                              html, body { width:100%; height:100%; overflow:hidden; }
-                              iframe { width:100%; height:100%; border:0; }
-                            </style>
-                          </head>
-                          <body>
-                            <iframe src="https://www.youtube.com/embed/${playingVideo.id}?autoplay=1&playsinline=1&rel=0" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-                          </body>
-                          </html>
-                        """.trimIndent()
-                        loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
-                      }
-                    },
-                    update = { webView ->
-                      val html = """
-                        <!DOCTYPE html>
-                        <html>
-                        <head>
-                          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                          <style>
-                            * { margin:0; padding:0; background:#000; }
-                            html, body { width:100%; height:100%; overflow:hidden; }
-                            iframe { width:100%; height:100%; border:0; }
-                          </style>
-                        </head>
-                        <body>
-                          <iframe src="https://www.youtube.com/embed/${playingVideo.id}?autoplay=1&playsinline=1&rel=0" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-                        </body>
-                        </html>
-                      """.trimIndent()
-                      webView.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
-                    },
-                    modifier = Modifier.fillMaxSize()
-                  )
-                }
-
-                Column(modifier = Modifier.padding(12.dp)) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Text(
-                      text = playingVideo.title,
-                      fontSize = 14.sp,
-                      fontWeight = FontWeight.Bold,
-                      maxLines = 2,
-                      overflow = TextOverflow.Ellipsis,
-                      modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                      onClick = { activeInAppVideo = null },
-                      modifier = Modifier.size(32.dp)
-                    ) {
-                      Icon(Icons.Default.Close, contentDescription = "إغلاق المشغل", tint = Color.Gray)
-                    }
-                  }
-
-                  Spacer(modifier = Modifier.height(4.dp))
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                      Box(
-                        modifier = Modifier
-                          .size(8.dp)
-                          .clip(CircleShape)
-                          .background(Color(0xFF2E7D32))
-                      )
-                      Spacer(modifier = Modifier.width(6.dp))
-                      Text(
-                        text = "يعمل الآن داخل التطبيق مباشرة",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = IslamicGreen
-                      )
-                    }
-
-                    // Fallback to YouTube
-                    TextButton(
-                      onClick = { YouTubeVideoRepository.openYouTubeVideo(context, playingVideo.id) },
-                      contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                      Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp), tint = IslamicGold)
-                      Spacer(modifier = Modifier.width(4.dp))
-                      Text("فتح في يوتيوب عند أي مشكلة", fontSize = 11.sp, color = IslamicGold, fontWeight = FontWeight.Bold)
-                    }
-                  }
-                }
-              }
-            }
+            ExoVideoPlayerCard(
+              video = playingVideo,
+              onClose = { activeInAppVideo = null },
+              onFallbackToBrowser = {
+                YouTubeVideoRepository.openInSystemBrowser(context, playingVideo.youtubeUrl)
+              },
+              modifier = Modifier.padding(bottom = 8.dp)
+            )
           }
         }
 
@@ -533,7 +413,7 @@ fun VideoFeedScreen(
     )
   }
 
-  // YouTube Offline Download Info Dialog
+  // In-App Download and Export to Gallery Dialog
   showDownloadNoticeDialog?.let { video ->
     AlertDialog(
       onDismissRequest = { showDownloadNoticeDialog = null },
@@ -547,7 +427,7 @@ fun VideoFeedScreen(
       },
       title = {
         Text(
-          text = "تنزيل الفيديو للمشاهدة بدون إنترنت",
+          text = "تنزيل الفيديو وحفظه في المعرض",
           fontWeight = FontWeight.Bold,
           fontSize = 16.sp,
           textAlign = TextAlign.Center
@@ -556,12 +436,12 @@ fun VideoFeedScreen(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "لحفظ الفيديو \"${video.title}\" وتشغيله في أي وقت دون استهلاك الإنترنت:",
+            text = "هل ترغب في تنزيل \"${video.title}\" مباشرة داخل التطبيق وتصديره لمعرض الفيديوهات بالهاتف؟",
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium
           )
           Text(
-            text = "• سيتم فتح الفيديو الآن في تطبيق يوتيوب الرسمي.\n• اضغط على زر \"تنزيل\" (Download) الموجود أسفل الفيديو مباشرة.\n• سيُحفظ الفيديو داخل قسم \"التنزيلات\" في تطبيق يوتيوب ويبقى متاحاً لك بدون إنترنت نهائياً طبقاً لسياسات جوجل الرسمية.",
+            text = "• سيتم تنزيل المقطع بصيغة MP4 على جهازك مباشرة.\n• سيُصدَّر الفيديو تلقائياً لمعرض الفيديوهات والصور (Movies / Gallery).\n• يمكنك تشغيله ومشاركته في أي وقت بدون إنترنت نهائياً.",
             fontSize = 12.sp,
             lineHeight = 18.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -571,17 +451,17 @@ fun VideoFeedScreen(
       confirmButton = {
         Button(
           onClick = {
-            YouTubeVideoRepository.openYouTubeVideo(context, video.id)
+            VideoDownloadManager.downloadVideoToGallery(context, video)
             showDownloadNoticeDialog = null
           },
           colors = ButtonDefaults.buttonColors(containerColor = IslamicGreen)
         ) {
-          Text("فتح في يوتيوب والتنزيل")
+          Text("تنزيل وتصدير للمعرض")
         }
       },
       dismissButton = {
         TextButton(onClick = { showDownloadNoticeDialog = null }) {
-          Text("إغلاق")
+          Text("إلغاء")
         }
       }
     )
@@ -773,7 +653,7 @@ fun YouTubeVideoCard(
               tint = IslamicGreen
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Text("حفظ أوفلاين", fontSize = 11.sp)
+            Text("تنزيل للمعرض", fontSize = 11.sp, fontWeight = FontWeight.Bold)
           }
 
           IconButton(
