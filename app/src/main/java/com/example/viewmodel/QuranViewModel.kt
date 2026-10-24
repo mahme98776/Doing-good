@@ -593,6 +593,7 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       "أذكار المساء" -> AzkarRepository.eveningAzkar
       "أذكار بعد الصلاة" -> AzkarRepository.afterPrayerAzkar
       "أذكار النوم" -> AzkarRepository.sleepAzkar
+      "الرقية والأدعية" -> AzkarRepository.ruqyahAndSupplications
       else -> AzkarRepository.morningAzkar
     }
   }

@@ -898,6 +898,32 @@ fun ColorSettingsPanel(
             }
           }
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(12.dp),
+          colors = CardDefaults.cardColors(containerColor = IslamicGreen.copy(alpha = 0.08f))
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Text(
+              text = "حفظ جميع حقوق النشر لمحمد سليمة",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = IslamicGreen
+            )
+            Text(
+              text = "المكان: فكرية",
+              fontSize = 11.sp,
+              color = Color.Gray
+            )
+          }
+        }
       }
     }
   }

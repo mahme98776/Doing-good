@@ -22,16 +22,37 @@ object IslamicAiAssistant {
 """
 
   suspend fun askAssistant(userQuestion: String): String = withContext(Dispatchers.IO) {
+    // 1. Try OpenRouter API with user's key (supports multiple modern LLM models)
+    try {
+      val openRouterResult = OpenRouterApiClient.generateReligiousResponse(userQuestion)
+      if (!openRouterResult.isNullOrBlank()) {
+        return@withContext openRouterResult
+      }
+    } catch (_: Exception) {}
+
+    // 2. Try direct Google Gemini API if key is present
+    try {
+      val geminiResult = GeminiApiClient.generateReligiousResponse(userQuestion)
+      if (!geminiResult.isNullOrBlank()) {
+        return@withContext geminiResult
+      }
+    } catch (_: Exception) {}
+
+    // 3. Try Firebase AI Logic
     try {
       val model = Firebase.ai.generativeModel(
         modelName = "gemini-2.5-flash",
         systemInstruction = com.google.firebase.ai.type.content { text(SYSTEM_INSTRUCTION) }
       )
       val response = model.generateContent(userQuestion)
-      response.text?.takeIf { it.isNotBlank() } ?: smartScholarlyResponse(userQuestion)
-    } catch (_: Exception) {
-      smartScholarlyResponse(userQuestion)
-    }
+      val text = response.text
+      if (!text.isNullOrBlank()) {
+        return@withContext text
+      }
+    } catch (_: Exception) {}
+
+    // 3. Fallback to local high-precision scholarly knowledge
+    smartScholarlyResponse(userQuestion)
   }
 
   private fun smartScholarlyResponse(query: String): String {

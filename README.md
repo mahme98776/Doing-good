@@ -1,7 +1,7 @@
 # 📖 تطبيق القرآن الكريم والقبلة ومواقيت الصلاة والأذان الشرعي
 
 <p align="center">
-  <img src="app/src/main/res/drawable/app_icon_quran_1792746198748.jpg" alt="أيقونة المصحف الشريف" width="160" style="border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.25);" />
+  <img src="app/src/main/res/drawable/quran_kaba_icon_1792754437648.jpg" alt="أيقونة المصحف الشريف والقبلة" width="160" style="border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.25);" />
 </p>
 
 <p align="center">

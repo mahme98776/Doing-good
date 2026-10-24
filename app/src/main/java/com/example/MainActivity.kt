@@ -243,7 +243,7 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
                     AppTab.PRAYERS -> "المواقيت"
                     AppTab.QIBLA -> "القبلة"
                     AppTab.AUDIO -> "التلاوات"
-                    AppTab.SEARCH -> "الأذكار"
+                    AppTab.SEARCH -> "الأذكار والمرئيات"
                   },
                   fontSize = 11.sp,
                   fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,

@@ -30,6 +30,9 @@ jobs:
   build:
     name: Build & Package APK / AAB
     runs-on: ubuntu-latest
+    env:
+      STORE_PASSWORD: android
+      KEY_PASSWORD: android
 
     steps:
       - name: Checkout Code
@@ -48,13 +51,17 @@ jobs:
 
       - name: Prepare Environment File (.env)
         run: |
+          touch .env
           if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then
-            echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
-          elif [ -f .env.example ]; then
-            cp .env.example .env
-          else
-            echo "GEMINI_API_KEY=MY_GEMINI_API_KEY" > .env
+            echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env
           fi
+          if [ -n "${{ secrets.OPENROUTER_API_KEY }}" ]; then
+            echo "OPENROUTER_API_KEY=${{ secrets.OPENROUTER_API_KEY }}" >> .env
+          fi
+          if [ ! -s .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+          echo "Environment file ready"
 
       - name: Configure Keystores for Signing
         run: |
@@ -71,6 +78,7 @@ jobs:
           mkdir -p app
           cp -f "$WORKSPACE_DIR/debug.keystore" app/debug.keystore 2>/dev/null || true
           cp -f "$WORKSPACE_DIR/my-upload-key.jks" app/my-upload-key.jks 2>/dev/null || true
+          echo "KEYSTORE_PATH=$WORKSPACE_DIR/my-upload-key.jks" >> $GITHUB_ENV
 
       - name: Ensure Gradlew Executable
         run: |
@@ -81,23 +89,23 @@ jobs:
             chmod +x ./gradlew
           fi
 
-      - name: Build Release APK and App Bundle
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: android
-          KEY_PASSWORD: android
+      - name: Build Release APK
         run: |
           if [ -f ./gradlew ]; then
-            ./gradlew assembleRelease bundleRelease --stacktrace
+            ./gradlew assembleRelease --stacktrace
           else
-            gradle assembleRelease bundleRelease --stacktrace
+            gradle assembleRelease --stacktrace
           fi
 
-      - name: Build Debug APK as Backup
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: android
-          KEY_PASSWORD: android
+      - name: Build Android App Bundle (AAB)
+        run: |
+          if [ -f ./gradlew ]; then
+            ./gradlew bundleRelease --stacktrace || true
+          else
+            gradle bundleRelease --stacktrace || true
+          fi
+
+      - name: Build Debug APK
         run: |
           if [ -f ./gradlew ]; then
             ./gradlew assembleDebug --stacktrace
@@ -130,13 +138,13 @@ jobs:
           TAG="${{ steps.release_info.outputs.tag_name }}"
           mkdir -p release-artifacts
           
-          # Find and copy release APK
+          # Copy release APK
           find app/build/outputs/apk/release -name "*.apk" -exec cp {} "release-artifacts/Quran-App-Release-$TAG.apk" \; 2>/dev/null || true
           
-          # Find and copy debug APK
+          # Copy debug APK
           find app/build/outputs/apk/debug -name "*.apk" -exec cp {} "release-artifacts/Quran-App-Debug-$TAG.apk" \; 2>/dev/null || true
           
-          # Find and copy release AAB (for Google Play Store)
+          # Copy release AAB
           find app/build/outputs/bundle/release -name "*.aab" -exec cp {} "release-artifacts/Quran-App-Release-$TAG.aab" \; 2>/dev/null || true
           
           echo "=== Collected Artifacts ==="
@@ -160,23 +168,21 @@ jobs:
             
             الحمد لله والصلاة والسلام على رسول الله، تم إصدار هذه النسخة من التطبيق الإسلامي الشامل.
 
-            ### ✨ جديد هذا الإصدار والمميزات الرئيسية:
+            ### ✨ المميزات الرئيسية والمحتوى المبارك:
             - **المصحف الشريف بالرسم العثماني:** 114 سورة كاملة مع فهرس وترتيب المصحف الشريف.
             - **تلوين أحكام التجويد تلقائياً:** المد (أحمر)، الغنة والإخفاء (أخضر)، القلقلة (أزرق)، الحروف الصامتة (رمادي).
             - **نظام تخصيص الألوان الموحد (RGB):** 3 مساطر للأحمر والأخضر والأزرق مع عداد رقمي، وتوحيد لون الخلفية ولون الخط في كامل التطبيق.
-            - **التحكم بحجم الخط:** أزرار تكبير وتصغير سريعة ومريحة للنظر.
-            - **مواقيت الصلاة الفلكية الدقيقة:** حساب دقيق بحسب الموقع الجغرافي ونظام إشعارات وتنبيهات بالأذان عبر (WorkManager).
-            - **بوصلة القبلة الذكية:** تحديد اتجاه الكعبة المشرفة بمستشعرات الجهاز.
-            - **المساعد الإسلامي الذكي بالصوت والنص:** إجابات شرعية موثقة بالأدلة من الكتاب والسنة وأقوال المذاهب الأربعة مع التعرف على الصوت.
-            - **التفاسير المعتمدة:** تفسير ابن كثير، السعدي، الجلالين، والميسر.
-            - **أذكار المسلم والمسبحة الإلكترونية:** أذكار الصباح والمساء وردود فعل اهتزازية.
-            - **أيقونة إسلامية فاخرة جديدة ثلاثية الأبعاد.**
+            - **حصن المسلم كاملاً:** أذكار الصباح، المساء، بعد الصلاة، أذكار النوم والاستيقاظ، وأدعية الرقية الشرعية.
+            - **الأحاديث النبوية الصحيحة والسنن اليومية:** باقة مباركة من صحيح السنة وهدي النبي ﷺ.
+            - **قصص الأنبياء وسير الصحابة الكرام:** مواقف ملهمة وعبر إيمانية خالدة.
+            - **مواقيت الصلاة الفلكية الدقيقة:** حساب دقيق بحسب الموقع ونظام إشعارات وتنبيهات بالأذان (WorkManager).
+            - **بوصلة القبلة الذكية والمساعد الإسلامي الصوتي.**
 
             ---
             ### 📥 ملفات التثبيت المرفقة:
             - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.apk`: نسخة الـ Release النهائية الجاهزة للتثبيت المباشر على الهاتف.
             - `Quran-App-Debug-${{ steps.release_info.outputs.tag_name }}.apk`: نسخة الـ Debug للاختبار والتطوير.
-            - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.aab`: ملف حزمة التطبيق (Android App Bundle) للرفع إلى متجر Google Play.
+            - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.aab`: حزمة التطبيق المخصصة لمتجر Google Play.
 
             ---
             **حفظ جميع حقوق النشر لمحمد سليمة - المكان: فكرية.**

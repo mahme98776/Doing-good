@@ -48,7 +48,11 @@ object GeminiApiClient {
   )
 
   suspend fun generateReligiousResponse(userQuestion: String): String? = withContext(Dispatchers.IO) {
-    val apiKey = System.getenv("GEMINI_API_KEY").orEmpty()
+    val apiKey: String = runCatching {
+      val field = BuildConfig::class.java.getField("GEMINI_API_KEY")
+      (field.get(null) as? String)?.takeIf { it.isNotBlank() && it != "MY_GEMINI_API_KEY" }
+    }.getOrNull() ?: System.getenv("GEMINI_API_KEY").orEmpty()
+
     if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
       return@withContext null
     }
