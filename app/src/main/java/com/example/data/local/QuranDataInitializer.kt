@@ -74,5 +74,37 @@ object QuranDataInitializer {
         // Fallback gracefully
       }
     }
+
+    // 3. Initialize Prophetic Hadiths in Room
+    if (dao.getHadithsCount() == 0) {
+      val hadithEntities = com.example.data.IslamicContentRepository.hadithsList.map { h ->
+        HadithEntity(
+          id = h.id,
+          text = h.text,
+          narrator = h.narrator,
+          source = h.source,
+          category = h.category,
+          benefit = h.benefit,
+          isFavorite = false
+        )
+      }
+      dao.insertHadiths(hadithEntities)
+    }
+
+    // 4. Initialize Daily Sunan in Room
+    if (dao.getSunanCount() == 0) {
+      val sunanEntities = com.example.data.IslamicContentRepository.sunanList.map { s ->
+        SunnahEntity(
+          id = s.id,
+          title = s.title,
+          description = s.description,
+          hadithProof = s.hadithProof,
+          category = s.category,
+          isCompletedToday = false,
+          isFavorite = false
+        )
+      }
+      dao.insertSunan(sunanEntities)
+    }
   }
 }

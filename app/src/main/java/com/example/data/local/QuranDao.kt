@@ -55,4 +55,33 @@ interface QuranDao {
 
   @Query("SELECT * FROM favorite_ayahs ORDER BY timestamp DESC")
   fun getAllFavorites(): Flow<List<FavoriteAyahEntity>>
+
+  // Hadiths Table (مصفوفة الأحاديث النبوية)
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertHadiths(hadiths: List<HadithEntity>)
+
+  @Query("SELECT * FROM hadiths ORDER BY id ASC")
+  fun getAllHadiths(): Flow<List<HadithEntity>>
+
+  @Query("SELECT COUNT(*) FROM hadiths")
+  suspend fun getHadithsCount(): Int
+
+  @Query("UPDATE hadiths SET isFavorite = :isFav WHERE id = :id")
+  suspend fun setHadithFavorite(id: Int, isFav: Boolean)
+
+  // Sunan Table (مصفوفة السنن اليومية)
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertSunan(sunan: List<SunnahEntity>)
+
+  @Query("SELECT * FROM sunan ORDER BY id ASC")
+  fun getAllSunan(): Flow<List<SunnahEntity>>
+
+  @Query("SELECT COUNT(*) FROM sunan")
+  suspend fun getSunanCount(): Int
+
+  @Query("UPDATE sunan SET isCompletedToday = :isCompleted WHERE id = :id")
+  suspend fun setSunnahCompleted(id: Int, isCompleted: Boolean)
+
+  @Query("UPDATE sunan SET isFavorite = :isFav WHERE id = :id")
+  suspend fun setSunnahFavorite(id: Int, isFav: Boolean)
 }

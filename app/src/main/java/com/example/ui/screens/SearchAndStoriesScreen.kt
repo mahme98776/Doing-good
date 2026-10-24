@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.AzkarRepository
 import com.example.data.IslamicContentRepository
+import com.example.data.local.HadithEntity
+import com.example.data.local.SunnahEntity
 import com.example.model.Zikr
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
@@ -52,6 +54,11 @@ fun SearchAndStoriesScreen(
   onIncrementTasbih: () -> Unit,
   onResetTasbih: () -> Unit,
   onTasbihPhraseSelected: (String) -> Unit,
+  roomHadiths: List<HadithEntity> = emptyList(),
+  roomSunan: List<SunnahEntity> = emptyList(),
+  onToggleHadithFavorite: (Int, Boolean) -> Unit = { _, _ -> },
+  onToggleSunnahCompleted: (Int, Boolean) -> Unit = { _, _ -> },
+  onToggleSunnahFavorite: (Int, Boolean) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -314,91 +321,199 @@ fun SearchAndStoriesScreen(
       }
 
       IslamicSection.HADITH -> {
+        var hadithFilter by remember { mutableStateOf("الكل") }
+        val displayedHadiths = remember(roomHadiths, hadithFilter) {
+          val baseList = if (roomHadiths.isNotEmpty()) {
+            roomHadiths
+          } else {
+            IslamicContentRepository.hadithsList.map { h ->
+              HadithEntity(h.id, h.text, h.narrator, h.source, h.category, h.benefit, false)
+            }
+          }
+          when (hadithFilter) {
+            "المفضلة ❤️" -> baseList.filter { it.isFavorite }
+            "الكل" -> baseList
+            else -> baseList.filter { it.category == hadithFilter }
+          }
+        }
+
+        val hadithCategories = listOf("الكل", "المفضلة ❤️", "الإخلاص والنية", "فضل العلم", "الأخلاق والمحبة", "فضل الذكر", "فضل القرآن")
+        val dailyHadith = remember(roomHadiths) {
+          if (roomHadiths.isNotEmpty()) roomHadiths.first() else null
+        }
+
         LazyColumn(
           modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(12.dp),
           contentPadding = PaddingValues(bottom = 80.dp)
         ) {
-          items(IslamicContentRepository.hadithsList, key = { it.id }) { hadith ->
-            Card(
-              modifier = Modifier.fillMaxWidth(),
-              shape = RoundedCornerShape(16.dp),
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(16.dp)
+          // Daily Hadith Highlight Card (حديث اليوم المبارك)
+          if (dailyHadith != null && hadithFilter == "الكل") {
+            item {
+              Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = IslamicGreen.copy(alpha = 0.08f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, IslamicGold.copy(alpha = 0.6f))
               ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
+                Column(modifier = Modifier.padding(14.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Icon(Icons.Default.Star, contentDescription = null, tint = IslamicGold, modifier = Modifier.size(20.dp))
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text("حديث اليوم المبارك", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = IslamicGreen)
+                    }
+                    Surface(shape = RoundedCornerShape(8.dp), color = IslamicGold.copy(alpha = 0.2f)) {
+                      Text("توجيه نبوي", fontSize = 11.sp, color = IslamicGreen, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                  }
+                  Spacer(modifier = Modifier.height(8.dp))
+                  Text(
+                    text = "« ${dailyHadith.text} »",
+                    fontSize = 15.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                  )
+                  Spacer(modifier = Modifier.height(6.dp))
+                  Text(
+                    text = "المصدر: ${dailyHadith.source}",
+                    fontSize = 11.sp,
+                    color = IslamicGold,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
+            }
+          }
+
+          // Category Filter Chips
+          item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(hadithCategories) { cat ->
+                val isSelected = cat == hadithFilter
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { hadithFilter = cat },
+                  label = { Text(cat, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                  colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = IslamicGreen,
+                    selectedLabelColor = Color.White
+                  ),
+                  shape = RoundedCornerShape(20.dp)
+                )
+              }
+            }
+          }
+
+          if (displayedHadiths.isEmpty()) {
+            item {
+              Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text("لا توجد أحاديث في هذا التصنيف حالياً", fontSize = 13.sp, color = Color.Gray)
+              }
+            }
+          } else {
+            items(displayedHadiths, key = { it.id }) { hadith ->
+              Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+              ) {
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
                 ) {
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = IslamicGreen.copy(alpha = 0.12f)
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Surface(
+                      shape = RoundedCornerShape(8.dp),
+                      color = IslamicGreen.copy(alpha = 0.12f)
+                    ) {
+                      Text(
+                        text = hadith.category,
+                        fontSize = 12.sp,
+                        color = IslamicGreen,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                      )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      // Favorite Toggle
+                      IconButton(
+                        onClick = { onToggleHadithFavorite(hadith.id, !hadith.isFavorite) },
+                        modifier = Modifier.size(32.dp)
+                      ) {
+                        Icon(
+                          imageVector = if (hadith.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                          contentDescription = "المفضلة",
+                          tint = if (hadith.isFavorite) Color.Red else Color.Gray,
+                          modifier = Modifier.size(20.dp)
+                        )
+                      }
+
+                      // Share / Copy
+                      IconButton(
+                        onClick = {
+                          clipboardManager.setText(AnnotatedString("${hadith.text}\n[${hadith.source}]"))
+                          copiedToast = "تم نسخ الحديث الشريف بنجاح"
+                        },
+                        modifier = Modifier.size(32.dp)
+                      ) {
+                        Icon(Icons.Default.Share, contentDescription = "نسخ الحديث", tint = IslamicGold, modifier = Modifier.size(18.dp))
+                      }
+                    }
+                  }
+
+                  Spacer(modifier = Modifier.height(10.dp))
+
+                  Text(
+                    text = "« ${hadith.text} »",
+                    fontSize = 16.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                  )
+
+                  Spacer(modifier = Modifier.height(10.dp))
+
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                   ) {
                     Text(
-                      text = hadith.category,
+                      text = "الراوي: ${hadith.narrator}",
                       fontSize = 12.sp,
-                      color = IslamicGreen,
+                      color = Color.Gray
+                    )
+                    Text(
+                      text = hadith.source,
+                      fontSize = 12.sp,
                       fontWeight = FontWeight.Bold,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                      color = IslamicGold
                     )
                   }
 
-                  IconButton(
-                    onClick = {
-                      clipboardManager.setText(AnnotatedString("${hadith.text}\n[${hadith.source}]"))
-                      copiedToast = "تم نسخ الحديث الشريف بنجاح"
-                    },
-                    modifier = Modifier.size(32.dp)
-                  ) {
-                    Icon(Icons.Default.Share, contentDescription = "نسخ الحديث", tint = IslamicGold, modifier = Modifier.size(18.dp))
-                  }
-                }
+                  Spacer(modifier = Modifier.height(8.dp))
+                  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                  Spacer(modifier = Modifier.height(8.dp))
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                  text = "« ${hadith.text} »",
-                  fontSize = 16.sp,
-                  lineHeight = 28.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween
-                ) {
                   Text(
-                    text = "الراوي: ${hadith.narrator}",
-                    fontSize = 12.sp,
-                    color = Color.Gray
-                  )
-                  Text(
-                    text = hadith.source,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = IslamicGold
+                    text = "💡 الفائدة والدرس: ${hadith.benefit}",
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                   )
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                  text = "💡 الفائدة والدرس: ${hadith.benefit}",
-                  fontSize = 13.sp,
-                  lineHeight = 20.sp,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
               }
             }
           }
@@ -406,92 +521,215 @@ fun SearchAndStoriesScreen(
       }
 
       IslamicSection.SUNAN -> {
+        var sunnahFilter by remember { mutableStateOf("الكل") }
+        val allSunanList = remember(roomSunan) {
+          if (roomSunan.isNotEmpty()) {
+            roomSunan
+          } else {
+            IslamicContentRepository.sunanList.map { s ->
+              SunnahEntity(s.id, s.title, s.description, s.hadithProof, s.category, false, false)
+            }
+          }
+        }
+
+        val completedCount = allSunanList.count { it.isCompletedToday }
+        val totalCount = allSunanList.size
+        val progress = if (totalCount > 0) completedCount.toFloat() / totalCount.toFloat() else 0f
+
+        val displayedSunan = remember(allSunanList, sunnahFilter) {
+          when (sunnahFilter) {
+            "المنجزة اليوم ✅" -> allSunanList.filter { it.isCompletedToday }
+            "المفضلة ❤️" -> allSunanList.filter { it.isFavorite }
+            "الكل" -> allSunanList
+            else -> allSunanList.filter { it.category == sunnahFilter }
+          }
+        }
+
+        val sunnahCategories = listOf("الكل", "المنجزة اليوم ✅", "المفضلة ❤️", "الاستيقاظ والنوم", "الصلاة والمسجد", "الطعام والشراب")
+
         LazyColumn(
           modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(12.dp),
           contentPadding = PaddingValues(bottom = 80.dp)
         ) {
+          // Daily Sunan Progress Tracker Card
           item {
-            Card(
-              modifier = Modifier.fillMaxWidth(),
-              shape = RoundedCornerShape(14.dp),
-              colors = CardDefaults.cardColors(containerColor = IslamicGreen.copy(alpha = 0.08f))
-            ) {
-              Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Icon(Icons.Default.Star, contentDescription = null, tint = IslamicGold)
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                  text = "سنن نبوية مهجورة ويومية لإحياء هدي النبي ﷺ في حياتك اليومية",
-                  fontSize = 13.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = IslamicGreen
-                )
-              }
-            }
-          }
-
-          items(IslamicContentRepository.sunanList, key = { it.id }) { sunnah ->
             Card(
               modifier = Modifier.fillMaxWidth(),
               shape = RoundedCornerShape(16.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
               elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(16.dp)
-              ) {
+              Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically
                 ) {
-                  Text(
-                    text = sunnah.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = IslamicGreen
-                  )
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = IslamicGold.copy(alpha = 0.15f)
-                  ) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = IslamicGreen, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                      text = sunnah.category,
-                      fontSize = 11.sp,
-                      color = IslamicGold,
+                      text = "متابعة السنن اليومية",
+                      fontSize = 15.sp,
                       fontWeight = FontWeight.Bold,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                      color = IslamicGreen
                     )
                   }
+                  Text(
+                    text = "$completedCount من $totalCount سنة",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = IslamicGold
+                  )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                  text = sunnah.description,
-                  fontSize = 14.sp,
-                  lineHeight = 22.sp,
-                  color = MaterialTheme.colorScheme.onSurface
+                Spacer(modifier = Modifier.height(10.dp))
+                LinearProgressIndicator(
+                  progress = { progress },
+                  modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                  color = IslamicGreen,
+                  trackColor = IslamicGreen.copy(alpha = 0.15f)
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                  text = if (completedCount == totalCount) "مبارك! أنجزت جميع السنن اليومية بحمد الله 🎉" else "أحيِ سنة نبيك المصطفى ﷺ اليوم واكسب الأجر العظيم.",
+                  fontSize = 11.sp,
+                  color = Color.Gray
+                )
+              }
+            }
+          }
 
-                Card(
-                  shape = RoundedCornerShape(10.dp),
-                  colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+          // Category Filter Chips
+          item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(sunnahCategories) { cat ->
+                val isSelected = cat == sunnahFilter
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { sunnahFilter = cat },
+                  label = { Text(cat, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                  colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = IslamicGreen,
+                    selectedLabelColor = Color.White
+                  ),
+                  shape = RoundedCornerShape(20.dp)
+                )
+              }
+            }
+          }
+
+          if (displayedSunan.isEmpty()) {
+            item {
+              Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text("لا توجد سنن في هذا التصنيف حالياً", fontSize = 13.sp, color = Color.Gray)
+              }
+            }
+          } else {
+            items(displayedSunan, key = { it.id }) { sunnah ->
+              Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                  containerColor = if (sunnah.isCompletedToday) IslamicGreen.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surface
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+              ) {
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
                 ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    Text(
+                      text = sunnah.title,
+                      fontSize = 15.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = if (sunnah.isCompletedToday) IslamicGreen else MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      // Favorite
+                      IconButton(
+                        onClick = { onToggleSunnahFavorite(sunnah.id, !sunnah.isFavorite) },
+                        modifier = Modifier.size(32.dp)
+                      ) {
+                        Icon(
+                          imageVector = if (sunnah.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                          contentDescription = "المفضلة",
+                          tint = if (sunnah.isFavorite) Color.Red else Color.Gray,
+                          modifier = Modifier.size(18.dp)
+                        )
+                      }
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = IslamicGold.copy(alpha = 0.15f)
+                      ) {
+                        Text(
+                          text = sunnah.category,
+                          fontSize = 11.sp,
+                          color = IslamicGold,
+                          fontWeight = FontWeight.Bold,
+                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                      }
+                    }
+                  }
+
+                  Spacer(modifier = Modifier.height(8.dp))
+
                   Text(
-                    text = "📜 الدليل: ${sunnah.hadithProof}",
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(10.dp)
+                    text = sunnah.description,
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                    color = MaterialTheme.colorScheme.onSurface
                   )
+
+                  Spacer(modifier = Modifier.height(10.dp))
+
+                  Card(
+                    shape = RoundedCornerShape(10.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                  ) {
+                    Text(
+                      text = "📜 الدليل: ${sunnah.hadithProof}",
+                      fontSize = 12.sp,
+                      lineHeight = 18.sp,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.padding(10.dp)
+                    )
+                  }
+
+                  Spacer(modifier = Modifier.height(12.dp))
+
+                  // Completion Action Button (تسجيل إنجاز السنة اليومية)
+                  Button(
+                    onClick = { onToggleSunnahCompleted(sunnah.id, !sunnah.isCompletedToday) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                      containerColor = if (sunnah.isCompletedToday) IslamicGreen else MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                  ) {
+                    Icon(
+                      imageVector = if (sunnah.isCompletedToday) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                      contentDescription = null,
+                      tint = if (sunnah.isCompletedToday) Color.White else Color.Gray,
+                      modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                      text = if (sunnah.isCompletedToday) "تم تطبيق السنة اليوم بنجاح ✓" else "تسجيل كـ مُطبقة اليوم",
+                      color = if (sunnah.isCompletedToday) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.Bold
+                    )
+                  }
                 }
               }
             }

@@ -89,6 +89,8 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
   val playingTafseerAyah by viewModel.playingTafseerAyah.collectAsStateWithLifecycle()
   val favoriteAyahs by viewModel.favoriteAyahs.collectAsStateWithLifecycle()
   val favoriteAyahsList by viewModel.allFavoritesList.collectAsStateWithLifecycle(initialValue = emptyList())
+  val roomHadiths by viewModel.roomHadithsList.collectAsStateWithLifecycle(initialValue = emptyList())
+  val roomSunan by viewModel.roomSunanList.collectAsStateWithLifecycle(initialValue = emptyList())
   val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
   val themeColors by viewModel.themeColors.collectAsStateWithLifecycle()
   val khatmahCurrentJuz by viewModel.khatmahCurrentJuz.collectAsStateWithLifecycle()
@@ -357,7 +359,12 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
               onIncrementZikr = { id -> viewModel.incrementZikrCount(id) },
               onIncrementTasbih = { viewModel.incrementTasbih() },
               onResetTasbih = { viewModel.resetTasbih() },
-              onTasbihPhraseSelected = { phrase -> viewModel.setTasbihPhrase(phrase) }
+              onTasbihPhraseSelected = { phrase -> viewModel.setTasbihPhrase(phrase) },
+              roomHadiths = roomHadiths,
+              roomSunan = roomSunan,
+              onToggleHadithFavorite = { id, isFav -> viewModel.toggleHadithFavorite(id, isFav) },
+              onToggleSunnahCompleted = { id, isComp -> viewModel.toggleSunnahCompleted(id, isComp) },
+              onToggleSunnahFavorite = { id, isFav -> viewModel.toggleSunnahFavorite(id, isFav) }
             )
           }
         }

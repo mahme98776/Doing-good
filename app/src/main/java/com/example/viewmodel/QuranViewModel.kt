@@ -112,6 +112,28 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   val allFavoritesList: Flow<List<FavoriteAyahEntity>> = roomRepo.getAllFavorites()
 
+  // Room Hadiths & Sunan (مصفوفات الأحاديث والسنن المحفوظة محلياً في Room)
+  val roomHadithsList = roomRepo.getAllHadiths()
+  val roomSunanList = roomRepo.getAllSunan()
+
+  fun toggleHadithFavorite(id: Int, isFav: Boolean) {
+    viewModelScope.launch {
+      roomRepo.toggleHadithFavorite(id, isFav)
+    }
+  }
+
+  fun toggleSunnahCompleted(id: Int, isCompleted: Boolean) {
+    viewModelScope.launch {
+      roomRepo.toggleSunnahCompleted(id, isCompleted)
+    }
+  }
+
+  fun toggleSunnahFavorite(id: Int, isFav: Boolean) {
+    viewModelScope.launch {
+      roomRepo.toggleSunnahFavorite(id, isFav)
+    }
+  }
+
   // Theme Mode & Unified Custom Colors (ورق المصحف / الزمردي / الليلي / السيبيا / الشريط المخصص)
   private val _appThemeMode = MutableStateFlow(AppThemeMode.PARCHMENT)
   val appThemeMode: StateFlow<AppThemeMode> = _appThemeMode.asStateFlow()

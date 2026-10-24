@@ -46,6 +46,23 @@ class QuranRoomRepository(private val context: Context) {
     dao.deleteFavorite(surahNumber, ayahNumber)
   }
 
+  // Hadiths & Daily Sunan Room methods
+  fun getAllHadiths(): Flow<List<HadithEntity>> = dao.getAllHadiths()
+
+  suspend fun toggleHadithFavorite(id: Int, isFav: Boolean) = withContext(Dispatchers.IO) {
+    dao.setHadithFavorite(id, isFav)
+  }
+
+  fun getAllSunan(): Flow<List<SunnahEntity>> = dao.getAllSunan()
+
+  suspend fun toggleSunnahCompleted(id: Int, isCompleted: Boolean) = withContext(Dispatchers.IO) {
+    dao.setSunnahCompleted(id, isCompleted)
+  }
+
+  suspend fun toggleSunnahFavorite(id: Int, isFav: Boolean) = withContext(Dispatchers.IO) {
+    dao.setSunnahFavorite(id, isFav)
+  }
+
   companion object {
     val JUZ_NAMES = listOf(
       "الجزء الأول: الم",
