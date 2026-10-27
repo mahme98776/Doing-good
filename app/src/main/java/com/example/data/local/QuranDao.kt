@@ -84,4 +84,23 @@ interface QuranDao {
 
   @Query("UPDATE sunan SET isFavorite = :isFav WHERE id = :id")
   suspend fun setSunnahFavorite(id: Int, isFav: Boolean)
+
+  // YouTube Videos Table (جدول فيديوهات يوتيوب المحدثة تلقائياً)
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertVideos(videos: List<YouTubeVideoEntity>)
+
+  @Query("SELECT * FROM youtube_videos ORDER BY lastUpdatedTimestamp DESC")
+  fun getAllVideos(): Flow<List<YouTubeVideoEntity>>
+
+  @Query("SELECT * FROM youtube_videos WHERE category = :category ORDER BY lastUpdatedTimestamp DESC")
+  fun getVideosByCategory(category: String): Flow<List<YouTubeVideoEntity>>
+
+  @Query("SELECT * FROM youtube_videos WHERE id = :id LIMIT 1")
+  suspend fun getVideoById(id: String): YouTubeVideoEntity?
+
+  @Query("SELECT COUNT(*) FROM youtube_videos")
+  suspend fun getVideosCount(): Int
+
+  @Query("UPDATE youtube_videos SET isDownloaded = :isDownloaded, localFilePath = :localFilePath WHERE id = :id")
+  suspend fun updateVideoDownloadStatus(id: String, isDownloaded: Boolean, localFilePath: String?)
 }

@@ -34,7 +34,7 @@ object PrayerWorkScheduler {
 
   fun isPlayAdhanEnabled(context: Context): Boolean {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    return prefs.getBoolean(KEY_PLAY_ADHAN, false)
+    return prefs.getBoolean(KEY_PLAY_ADHAN, true)
   }
 
   fun setPlayAdhanEnabled(context: Context, enabled: Boolean) {

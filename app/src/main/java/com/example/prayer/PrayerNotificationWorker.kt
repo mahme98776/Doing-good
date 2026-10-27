@@ -89,10 +89,10 @@ class PrayerNotificationWorker(
     val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     notificationManager.notify(prayerName.hashCode(), notification)
 
-    // Also trigger adhan playback if user enabled it in prefs
+    // Trigger automatic adhan audio playback upon entering prayer time
     try {
       val prefs = context.getSharedPreferences("prayer_work_prefs", Context.MODE_PRIVATE)
-      val playAdhanSound = prefs.getBoolean("play_adhan_sound", false)
+      val playAdhanSound = prefs.getBoolean("play_adhan_sound", true)
       if (playAdhanSound) {
         val adhanPlayer = AdhanPlayerManager(context)
         adhanPlayer.playAdhan(prayerName)

@@ -11,9 +11,10 @@ import androidx.room.RoomDatabase
     QuranAyahEntity::class,
     FavoriteAyahEntity::class,
     HadithEntity::class,
-    SunnahEntity::class
+    SunnahEntity::class,
+    YouTubeVideoEntity::class
   ],
-  version = 3,
+  version = 4,
   exportSchema = false
 )
 abstract class QuranRoomDatabase : RoomDatabase() {

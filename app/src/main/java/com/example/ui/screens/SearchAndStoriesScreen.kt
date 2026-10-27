@@ -88,11 +88,21 @@ fun SearchAndStoriesScreen(
   var showPhraseDialog by remember { mutableStateOf(false) }
 
   val availableSections = remember(isConnected) {
+    // مرئيات يوتيوب تم جعلها تعليق بناءً على طلبك دون حذف أي حرف من الكود
+    /*
     if (isConnected) {
       IslamicSection.entries
     } else {
       IslamicSection.entries.filter { it != IslamicSection.VIDEOS }
     }
+    */
+    listOf(
+      IslamicSection.AZKAR,
+      IslamicSection.HADITH,
+      IslamicSection.SUNAN,
+      IslamicSection.STORIES
+      /* IslamicSection.VIDEOS */
+    )
   }
 
   Column(
@@ -873,7 +883,21 @@ fun SearchAndStoriesScreen(
       }
 
       IslamicSection.VIDEOS -> {
+        /*
+        // تم الاحتفاظ بكود مرئيات يوتيوب كاملاً كتعليق دون حذف أي حرف:
         VideoFeedScreen(modifier = Modifier.fillMaxSize())
+        */
+        Box(
+          modifier = Modifier.fillMaxSize().padding(24.dp),
+          contentAlignment = Alignment.Center
+        ) {
+          Text(
+            text = "تم تعطيل قسم المرئيات مؤقتاً كتعليق بناءً على طلبك",
+            fontSize = 14.sp,
+            color = Color.Gray,
+            textAlign = TextAlign.Center
+          )
+        }
       }
     }
   }

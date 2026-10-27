@@ -36,7 +36,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.YouTubeVideoRepository
+import com.example.data.youtube.YouTubeSyncRepository
+import com.example.data.youtube.YouTubeSyncRepository.Companion.toModel
+import com.example.download.DownloadManagerModule
 import com.example.model.IslamicVideo
+import com.example.ui.components.DownloadProgressCard
 import com.example.ui.components.ExoVideoPlayerCard
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
@@ -54,7 +58,12 @@ fun VideoFeedScreen(
   val connectivityObserver = remember { NetworkConnectivityObserver(context) }
   val isConnected by connectivityObserver.isConnected.collectAsState(initial = connectivityObserver.isCurrentlyConnected())
 
-  var videoList by remember { mutableStateOf(YouTubeVideoRepository.defaultVideos) }
+  val syncRepo = remember { YouTubeSyncRepository(context) }
+  val roomVideoEntities by syncRepo.allVideosFlow.collectAsState(initial = emptyList())
+
+  val downloadModule = remember { DownloadManagerModule(context) }
+  val downloadStatus by downloadModule.downloadStatus.collectAsState()
+
   var searchQuery by remember { mutableStateOf("") }
   var selectedCategory by remember { mutableStateOf("الكل") }
   var isRefreshing by remember { mutableStateOf(false) }
@@ -63,10 +72,26 @@ fun VideoFeedScreen(
   var activeInAppVideo by remember { mutableStateOf<IslamicVideo?>(null) }
   val coroutineScope = rememberCoroutineScope()
 
+  val effectiveVideoList = remember(roomVideoEntities) {
+    if (roomVideoEntities.isNotEmpty()) {
+      roomVideoEntities.map { it.toModel() }
+    } else {
+      YouTubeVideoRepository.getStoredVideos(context)
+    }
+  }
+
+  // Automatic Live Sync: Ensure Room initialization and sync channel videos from YouTube Data API v3!
+  LaunchedEffect(isConnected) {
+    syncRepo.ensureInitialized()
+    if (isConnected) {
+      syncRepo.syncChannelVideos()
+    }
+  }
+
   val categories = listOf("الكل", "بتاع أنمي", "تلاوات خاشعة", "قصص الأنبياء", "أحاديث وسنن", "بث مباشر الحرمين", "أذكار وأدعية")
 
-  val filteredVideos = remember(videoList, searchQuery, selectedCategory) {
-    videoList.filter { video ->
+  val filteredVideos = remember(effectiveVideoList, searchQuery, selectedCategory) {
+    effectiveVideoList.filter { video ->
       val matchesCategory = if (selectedCategory == "الكل") true else video.category == selectedCategory
       val matchesQuery = if (searchQuery.isBlank()) true else {
         video.title.contains(searchQuery, ignoreCase = true) ||
@@ -157,9 +182,11 @@ fun VideoFeedScreen(
               onClick = {
                 coroutineScope.launch {
                   isRefreshing = true
-                  delay(800)
+                  val res = syncRepo.syncChannelVideos()
                   isRefreshing = false
-                  Toast.makeText(context, "تم تحديث قائمة الفيديوهات بنجاح", Toast.LENGTH_SHORT).show()
+                  val count = res.getOrDefault(0)
+                  val msg = if (count > 0) "تم جلب وتحديث $count فيديو جديد وحفظها في Room بنجاح ✓" else "جميع الفيديوهات محدثة في قاعدة البيانات المحلية ✓"
+                  Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
               },
               modifier = Modifier.size(32.dp).testTag("refresh_videos_btn")
@@ -234,6 +261,13 @@ fun VideoFeedScreen(
         }
       }
 
+      // Live Download Progress Card with CircularProgressIndicator
+      DownloadProgressCard(
+        status = downloadStatus,
+        onCancel = { downloadModule.cancelDownload() },
+        onDismiss = { downloadModule.dismissStatus() }
+      )
+
       // Videos List (YouTube Feed Cards)
       LazyColumn(
         modifier = Modifier
@@ -290,13 +324,13 @@ fun VideoFeedScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                   Text(
-                    text = "إضافة رابط فيديو يوتيوب مخصص",
+                    text = "مُنَزِّل الفيديوهات للمعرض بالرابط (مثل سناب تيوب)",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                   )
                   Text(
-                    text = "ضع أي رابط أو معرف فيديو لمشاهدته وحفظه",
+                    text = "ألصق رابط أي فيديو على يوتيوب لتنزيله MP4 وحفظه في المعرض",
                     fontSize = 11.sp,
                     color = Color.Gray
                   )
@@ -334,7 +368,7 @@ fun VideoFeedScreen(
               video = video,
               onPlay = { activeInAppVideo = video },
               onShare = { YouTubeVideoRepository.shareVideo(context, video) },
-              onDownloadClick = { showDownloadNoticeDialog = video }
+              onDownloadClick = { downloadModule.startDownload(video) }
             )
           }
         }
@@ -381,28 +415,61 @@ fun VideoFeedScreen(
         }
       },
       confirmButton = {
-        Button(
-          onClick = {
-            if (inputUrl.isNotBlank()) {
-              val extractedId = YouTubeVideoRepository.extractVideoId(inputUrl)
-              val newVideo = IslamicVideo(
-                id = extractedId,
-                title = if (inputTitle.isNotBlank()) inputTitle.trim() else "فيديو يوتيوب مضاف",
-                channelTitle = "فيديو مخصص",
-                duration = "يوتيوب",
-                views = "مضاف يدوياً",
-                publishedAt = "الآن",
-                category = "تلاوات خاشعة",
-                description = "تمت إضافته بواسطة المستخدم للمشاهدة السريعة."
-              )
-              videoList = listOf(newVideo) + videoList
-              showAddDialog = false
-              Toast.makeText(context, "تمت إضافة الفيديو بنجاح", Toast.LENGTH_SHORT).show()
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Button(
+            onClick = {
+              if (inputUrl.isNotBlank()) {
+                val extractedId = YouTubeVideoRepository.extractVideoId(inputUrl)
+                val newVideo = IslamicVideo(
+                  id = extractedId,
+                  title = if (inputTitle.isNotBlank()) inputTitle.trim() else "فيديو يوتيوب مضاف",
+                  channelTitle = "فيديو مخصص",
+                  duration = "يوتيوب",
+                  views = "تنزيل للمعرض",
+                  publishedAt = "الآن",
+                  category = "تلاوات خاشعة",
+                  description = "تم تنزيله وتصديره للمعرض عبر أداة التنزيل المباشر."
+                )
+                YouTubeVideoRepository.saveVideoToStorage(context, newVideo)
+                coroutineScope.launch {
+                  syncRepo.insertCustomVideo(newVideo)
+                }
+                downloadModule.startDownload(newVideo)
+                showAddDialog = false
+              }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = IslamicGreen)
+          ) {
+            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("تنزيل للمعرض")
+          }
+
+          OutlinedButton(
+            onClick = {
+              if (inputUrl.isNotBlank()) {
+                val extractedId = YouTubeVideoRepository.extractVideoId(inputUrl)
+                val newVideo = IslamicVideo(
+                  id = extractedId,
+                  title = if (inputTitle.isNotBlank()) inputTitle.trim() else "فيديو مضاف",
+                  channelTitle = "فيديو مخصص",
+                  duration = "يوتيوب",
+                  views = "مضاف يدوياً",
+                  publishedAt = "الآن",
+                  category = "تلاوات خاشعة",
+                  description = "تمت إضافته للقائمة."
+                )
+                YouTubeVideoRepository.saveVideoToStorage(context, newVideo)
+                coroutineScope.launch {
+                  syncRepo.insertCustomVideo(newVideo)
+                }
+                showAddDialog = false
+                Toast.makeText(context, "تمت إضافة الفيديو للقائمة بنجاح ✓", Toast.LENGTH_SHORT).show()
+              }
             }
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = IslamicGreen)
-        ) {
-          Text("إضافة")
+          ) {
+            Text("إضافة فقط")
+          }
         }
       },
       dismissButton = {
@@ -451,7 +518,7 @@ fun VideoFeedScreen(
       confirmButton = {
         Button(
           onClick = {
-            VideoDownloadManager.downloadVideoToGallery(context, video)
+            downloadModule.startDownload(video)
             showDownloadNoticeDialog = null
           },
           colors = ButtonDefaults.buttonColors(containerColor = IslamicGreen)

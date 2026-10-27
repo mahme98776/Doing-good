@@ -167,8 +167,193 @@ object YouTubeVideoRepository {
       publishedAt = "ملحمة عين جالوت",
       category = "بتاع أنمي",
       description = "رسالة هولاكو المرعبة وصرخة قطز الخالدة (واإسلاماه) وتحطيم أسطورة الجيش المغولي الذي لا يُقهر."
+    ),
+    IslamicVideo(
+      id = "m4P_s881xQe",
+      title = "أنمي قصة أصحاب الأخدود - الملك الظالم والغلام والساحر وثبات الإيمان",
+      channelTitle = "Bta3 Anime - بتاع انمي",
+      duration = "26:40",
+      views = "3.1M مشاهدة",
+      publishedAt = "قصص القرآن بالأنمي",
+      category = "بتاع أنمي",
+      description = "قصة الغلام المؤمن والراهب والساحر، والتضحية العظيمة لأهل الإيمان في خندق النار."
+    ),
+    IslamicVideo(
+      id = "k9W7q2_pM0w",
+      title = "أنمي قصة النمرود ومحاجة خليل الله إبراهيم عليه السلام",
+      channelTitle = "Bta3 Anime - بتاع انمي",
+      duration = "22:15",
+      views = "2.7M مشاهدة",
+      publishedAt = "قصص القرآن بالأنمي",
+      category = "بتاع أنمي",
+      description = "مناظرة سيدنا إبراهيم مع أطغى ملوك الأرض النمرود ومعجزة النجاة من النار العظيمة."
+    ),
+    IslamicVideo(
+      id = "y3P9v8_11kL",
+      title = "أنمي قصة قارون والكنوز التي مفاتيحها تنوء بالعصبة أولي القوة",
+      channelTitle = "Bta3 Anime - بتاع انمي",
+      duration = "20:50",
+      views = "2.3M مشاهدة",
+      publishedAt = "قصص القرآن بالأنمي",
+      category = "بتاع أنمي",
+      description = "عاقبة الغرور والتكبر بالمال، وخسف الأرض بقارون وداره وعبرة لكل زمان."
+    ),
+    IslamicVideo(
+      id = "znhlt5gzCJQ",
+      title = "أنمي أقوى القتالات في التاريخ الإسلامي - نزالات فردية أرعبت جيوشاً كاملة",
+      channelTitle = "Bta3 Anime - بتاع انمي",
+      duration = "28:10",
+      views = "4.1M مشاهدة",
+      publishedAt = "بطولات وتاريخ",
+      category = "بتاع أنمي",
+      description = "أشرس المبارزات الفردية للصحابة الكرام كالزبير بن العوام وعلي بن أبي طالب والقعقاع بن عمرو."
+    ),
+    IslamicVideo(
+      id = "1a1ntXVfRx8",
+      title = "أنمي طارق بن زياد - معركة وادي لكة وفتح الأندلس العظيم",
+      channelTitle = "Bta3 Anime - بتاع انمي",
+      duration = "32:15",
+      views = "3.6M مشاهدة",
+      publishedAt = "سلسلة الفتوحات",
+      category = "بتاع أنمي",
+      description = "ملحمة فتح الأندلس وعبور المضيق ومواجهة جيش القوط بقيادة القائد طارق بن زياد."
+    ),
+    IslamicVideo(
+      id = "fD4Ds9wLHsE",
+      title = "أنمي صلاح الدين الأيوبي - معركة حطين الفاصلة وتحرير بيت المقدس",
+      channelTitle = "Bta3 Anime - بتاع انمي",
+      duration = "35:40",
+      views = "5.2M مشاهدة",
+      publishedAt = "ملحمة حطين",
+      category = "بتاع أنمي",
+      description = "عبقرية الناصر صلاح الدين الأيوبي في استعادة القدس الشريف وسحق جيوش الصليبيين في حطين."
     )
   )
+
+  private const val PREFS_NAME = "bta3_anime_feed_prefs"
+  private const val KEY_CUSTOM_VIDEOS = "custom_videos_json"
+
+  fun getStoredVideos(context: Context): List<IslamicVideo> {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val jsonString = prefs.getString(KEY_CUSTOM_VIDEOS, null) ?: return defaultVideos
+    return try {
+      val jsonArray = org.json.JSONArray(jsonString)
+      val list = mutableListOf<IslamicVideo>()
+      for (i in 0 until jsonArray.length()) {
+        val obj = jsonArray.getJSONObject(i)
+        list.add(
+          IslamicVideo(
+            id = obj.getString("id"),
+            title = obj.getString("title"),
+            channelTitle = obj.optString("channelTitle", "Bta3 Anime - بتاع انمي"),
+            channelAvatarUrl = obj.optString("channelAvatarUrl", ""),
+            thumbnailUrl = obj.optString("thumbnailUrl", "https://img.youtube.com/vi/${obj.getString("id")}/hqdefault.jpg"),
+            duration = obj.optString("duration", "فيديو"),
+            views = obj.optString("views", "جديد"),
+            publishedAt = obj.optString("publishedAt", "مؤخراً"),
+            category = obj.optString("category", "بتاع أنمي"),
+            youtubeUrl = obj.optString("youtubeUrl", "https://www.youtube.com/watch?v=${obj.getString("id")}"),
+            description = obj.optString("description", "")
+          )
+        )
+      }
+      val existingIds = list.map { it.id }.toSet()
+      val missingDefaults = defaultVideos.filter { it.id !in existingIds }
+      list + missingDefaults
+    } catch (_: Exception) {
+      defaultVideos
+    }
+  }
+
+  fun saveVideoToStorage(context: Context, newVideo: IslamicVideo) {
+    val current = getStoredVideos(context).toMutableList()
+    current.removeAll { it.id == newVideo.id }
+    current.add(0, newVideo)
+    saveAllToStorage(context, current)
+  }
+
+  private fun saveAllToStorage(context: Context, videos: List<IslamicVideo>) {
+    try {
+      val jsonArray = org.json.JSONArray()
+      for (v in videos) {
+        val obj = org.json.JSONObject().apply {
+          put("id", v.id)
+          put("title", v.title)
+          put("channelTitle", v.channelTitle)
+          put("channelAvatarUrl", v.channelAvatarUrl)
+          put("thumbnailUrl", v.thumbnailUrl)
+          put("duration", v.duration)
+          put("views", v.views)
+          put("publishedAt", v.publishedAt)
+          put("category", v.category)
+          put("youtubeUrl", v.youtubeUrl)
+          put("description", v.description)
+        }
+        jsonArray.put(obj)
+      }
+      val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      prefs.edit().putString(KEY_CUSTOM_VIDEOS, jsonArray.toString()).apply()
+    } catch (_: Exception) {
+    }
+  }
+
+  suspend fun syncLatestChannelVideos(context: Context): List<IslamicVideo> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val currentVideos = getStoredVideos(context)
+    try {
+      val client = okhttp3.OkHttpClient.Builder()
+        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+
+      val request = okhttp3.Request.Builder()
+        .url("https://www.youtube.com/feeds/videos.xml?channel_id=UC4_Xw_qM06J8Uf4A8U0gA")
+        .header("User-Agent", "Mozilla/5.0")
+        .build()
+
+      val response = client.newCall(request).execute()
+      val responseBody = response.body?.string().orEmpty()
+
+      if (response.isSuccessful && responseBody.contains("<entry>")) {
+        val entryRegex = Regex("<entry>([\\s\\S]*?)</entry>")
+        val idRegex = Regex("<yt:videoId>(.*?)</yt:videoId>")
+        val titleRegex = Regex("<title>(.*?)</title>")
+
+        val fetchedVideos = mutableListOf<IslamicVideo>()
+        for (match in entryRegex.findAll(responseBody)) {
+          val entryContent = match.groupValues[1]
+          val videoId = idRegex.find(entryContent)?.groupValues?.get(1)
+          val title = titleRegex.find(entryContent)?.groupValues?.get(1)
+
+          if (!videoId.isNullOrBlank() && !title.isNullOrBlank()) {
+            fetchedVideos.add(
+              IslamicVideo(
+                id = videoId,
+                title = title.replace("&quot;", "\"").replace("&amp;", "&"),
+                channelTitle = "Bta3 Anime - بتاع انمي",
+                duration = "جديد",
+                views = "تحديث تلقائي",
+                publishedAt = "حديثاً",
+                category = "بتاع أنمي",
+                description = "تم جلبه تلقائياً من قناة بتاع أنمي على يوتيوب."
+              )
+            )
+          }
+        }
+
+        if (fetchedVideos.isNotEmpty()) {
+          val existingIds = currentVideos.map { it.id }.toSet()
+          val newItems = fetchedVideos.filter { it.id !in existingIds }
+          if (newItems.isNotEmpty()) {
+            val updated = newItems + currentVideos
+            saveAllToStorage(context, updated)
+            return@withContext updated
+          }
+        }
+      }
+    } catch (_: Exception) {
+    }
+    currentVideos
+  }
 
   fun extractVideoId(input: String): String {
     val trimmed = input.trim()

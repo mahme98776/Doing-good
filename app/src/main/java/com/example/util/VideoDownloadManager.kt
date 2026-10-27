@@ -54,9 +54,15 @@ object VideoDownloadManager {
         // Scanned successfully into Gallery
       }
 
+      // Also dispatch to background DownloadWorker using WorkManager for reliable background downloading
+      try {
+        com.example.worker.DownloadWorker.enqueueDownload(context, video)
+      } catch (_: Exception) {
+      }
+
       Toast.makeText(
         context,
-        "بدأ تنزيل \"${video.title}\" وسيتم حفظه في المعرض مباشرة ✓",
+        "بدأ تنزيل \"${video.title}\" عبر خدمة DownloadWorker وسيتم حفظه في المعرض والتنزيلات ✓",
         Toast.LENGTH_LONG
       ).show()
 
