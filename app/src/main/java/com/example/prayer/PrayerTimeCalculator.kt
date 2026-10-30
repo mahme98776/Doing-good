@@ -13,15 +13,22 @@ object PrayerTimeCalculator {
     latitude: Double,
     longitude: Double,
     method: CalculationMethod = CalculationMethod.EGYPTIAN,
-    minuteOffsets: Map<String, Int> = emptyMap()
+    minuteOffsets: Map<String, Int> = emptyMap(),
+    cityName: String = "",
+    customTimezoneOffset: Double? = null,
+    targetCalendar: Calendar = Calendar.getInstance()
   ): PrayerTimes {
-    val cal = Calendar.getInstance()
-    val year = cal.get(Calendar.YEAR)
-    val month = cal.get(Calendar.MONTH) + 1
-    val day = cal.get(Calendar.DAY_OF_MONTH)
+    val year = targetCalendar.get(Calendar.YEAR)
+    val month = targetCalendar.get(Calendar.MONTH) + 1
+    val day = targetCalendar.get(Calendar.DAY_OF_MONTH)
 
-    val tz = TimeZone.getDefault()
-    val timezoneOffsetHours = (tz.getOffset(System.currentTimeMillis()) / 3600000.0)
+    val (timezoneOffsetHours, tzLabel) = getAccurateTimezone(
+      latitude = latitude,
+      longitude = longitude,
+      cityName = cityName,
+      calendar = targetCalendar,
+      customOffset = customTimezoneOffset
+    )
 
     val a = (14 - month) / 12
     val y = year + 4800 - a
@@ -102,7 +109,8 @@ object PrayerTimeCalculator {
       dhuhr = dhuhrLocal + (dhuhrOffset / 60.0),
       asr = asrLocal + (asrOffset / 60.0),
       maghrib = maghribLocal + (maghribOffset / 60.0),
-      isha = ishaLocal + (ishaOffset / 60.0)
+      isha = ishaLocal + (ishaOffset / 60.0),
+      referenceCal = targetCalendar
     )
 
     return PrayerTimes(
@@ -113,8 +121,94 @@ object PrayerTimeCalculator {
       maghrib = maghribTime,
       isha = ishaTime,
       nextPrayerName = nextName,
-      timeRemainingToNext = remaining
+      timeRemainingToNext = remaining,
+      locationName = if (cityName.isNotBlank()) cityName else "الموقع المحدد",
+      timezoneLabel = tzLabel,
+      timezoneOffsetHours = timezoneOffsetHours
     )
+  }
+
+  fun getAccurateTimezone(
+    latitude: Double,
+    longitude: Double,
+    cityName: String = "",
+    calendar: Calendar = Calendar.getInstance(),
+    customOffset: Double? = null
+  ): Pair<Double, String> {
+    if (customOffset != null) {
+      val sign = if (customOffset >= 0) "+" else ""
+      return Pair(customOffset, "توقيت مخصص (UTC$sign${customOffset.toInt()})")
+    }
+
+    // 1. Egypt check (القاهرة، الجيزة، الإسكندرية، المنيا، الصعيد، بحري، سيناء، مطروح)
+    val isEgypt = (cityName.contains("مصر") || cityName.contains("القاهرة") || cityName.contains("الإسكندرية") ||
+        cityName.contains("الجيزة") || cityName.contains("المنيا") || cityName.contains("طنطا") ||
+        cityName.contains("أسيوط") || cityName.contains("المنصورة") || cityName.contains("Egypt") || cityName.contains("Cairo")) ||
+        (latitude in 21.0..32.5 && longitude in 24.5..37.0)
+
+    if (isEgypt) {
+      // قانون التوقيت الصيفي والشتوي في جمهورية مصر العربية:
+      // يبدأ التوقيت الصيفي (UTC+3) من الجمعة الأخيرة في أبريل.
+      // يبدأ التوقيت الشتوي (UTC+2) من منتصف ليل الخميس الأخير من أكتوبر (تأخير الساعة 60 دقيقة).
+      val month = calendar.get(Calendar.MONTH) // 0-based: 0=Jan, 3=Apr, 9=Oct
+      val day = calendar.get(Calendar.DAY_OF_MONTH)
+
+      val isSummerTime = when {
+        month in 4..8 -> true // مايو إلى سبتمبر: صيفي دائماً
+        month in 0..2 || month == 11 -> false // يناير وفبراير ومارس وديسمبر: شتوي دائماً
+        month == 3 -> {
+          // أبريل: فحص آخر جمعة
+          val lastDay = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+          val testCal = Calendar.getInstance().apply {
+            time = calendar.time
+            set(Calendar.DAY_OF_MONTH, lastDay)
+          }
+          val lastFriday = lastDay - ((testCal.get(Calendar.DAY_OF_WEEK) - Calendar.FRIDAY + 7) % 7)
+          day >= lastFriday
+        }
+        month == 9 -> {
+          // أكتوبر: فحص آخر خميس/جمعة
+          val lastDay = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+          val testCal = Calendar.getInstance().apply {
+            time = calendar.time
+            set(Calendar.DAY_OF_MONTH, lastDay)
+          }
+          val lastThursday = lastDay - ((testCal.get(Calendar.DAY_OF_WEEK) - Calendar.THURSDAY + 7) % 7)
+          day <= lastThursday
+        }
+        else -> false
+      }
+
+      return if (isSummerTime) {
+        Pair(3.0, "توقيت مصر (التوقيت الصيفي UTC+3)")
+      } else {
+        Pair(2.0, "توقيت مصر (التوقيت الشتوي UTC+2)")
+      }
+    }
+
+    // 2. المملكة العربية السعودية (مكة المكرمة، المدينة، الرياض، جدة): UTC+3 دائماً
+    val isSaudi = cityName.contains("السعودية") || cityName.contains("مكة") || cityName.contains("المدينة") ||
+        cityName.contains("الرياض") || cityName.contains("جدة") || cityName.contains("Saudi") ||
+        (latitude in 16.0..32.5 && longitude in 36.5..55.0 && !isEgypt)
+    if (isSaudi) {
+      return Pair(3.0, "توقيت أم القرى (UTC+3)")
+    }
+
+    // 3. الإمارات العربية المتحدة (دبي، أبوظبي): UTC+4 دائماً
+    val isUae = cityName.contains("الإمارات") || cityName.contains("دبي") || cityName.contains("أبوظبي") ||
+        (latitude in 22.0..26.5 && longitude in 51.0..57.0)
+    if (isUae) {
+      return Pair(4.0, "توقيت الإمارات (UTC+4)")
+    }
+
+    // 4. الحساب الذكي بناءً على خط الطول الجغرافي ونظام الجهاز
+    val systemOffset = TimeZone.getDefault().getOffset(calendar.timeInMillis) / 3600000.0
+    val naturalOffset = Math.round(longitude / 15.0).toDouble()
+
+    // إذا كان توقيت الجهاز مطابقاً أو قريباً للمنطقة الجغرافية نأخذه، وإلا نعتمد خط الطول الجغرافي
+    val chosenOffset = if (abs(systemOffset - naturalOffset) > 2.0) naturalOffset else systemOffset
+    val sign = if (chosenOffset >= 0) "+" else ""
+    return Pair(chosenOffset, "التوقيت الجغرافي (UTC$sign${chosenOffset.toInt()})")
   }
 
   private fun fixAngle(angle: Double): Double {
@@ -145,12 +239,12 @@ object PrayerTimeCalculator {
     dhuhr: Double,
     asr: Double,
     maghrib: Double,
-    isha: Double
+    isha: Double,
+    referenceCal: Calendar = Calendar.getInstance()
   ): Pair<String, String> {
-    val cal = Calendar.getInstance()
-    val currentHours = cal.get(Calendar.HOUR_OF_DAY) +
-        (cal.get(Calendar.MINUTE) / 60.0) +
-        (cal.get(Calendar.SECOND) / 3600.0)
+    val currentHours = referenceCal.get(Calendar.HOUR_OF_DAY) +
+        (referenceCal.get(Calendar.MINUTE) / 60.0) +
+        (referenceCal.get(Calendar.SECOND) / 3600.0)
 
     val prayers = listOf(
       "الفجر" to fajr,

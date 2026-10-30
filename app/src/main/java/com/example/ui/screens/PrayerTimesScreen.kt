@@ -155,7 +155,7 @@ fun PrayerTimesScreen(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                  text = selectedMethod.displayName,
+                  text = "${selectedMethod.displayName} • ${prayerTimes.timezoneLabel}",
                   fontSize = 11.sp,
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

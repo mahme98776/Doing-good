@@ -9,5 +9,7 @@ data class PrayerTimes(
   val isha: String = "18:49",
   val nextPrayerName: String = "الفجر",
   val timeRemainingToNext: String = "00:00:00",
-  val locationName: String = "القاهرة، جمهورية مصر العربية"
+  val locationName: String = "القاهرة، جمهورية مصر العربية",
+  val timezoneLabel: String = "توقيت مصر (التوقيت الشتوي UTC+2)",
+  val timezoneOffsetHours: Double = 2.0
 )

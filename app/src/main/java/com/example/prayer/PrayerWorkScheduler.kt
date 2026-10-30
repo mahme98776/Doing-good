@@ -77,31 +77,54 @@ object PrayerWorkScheduler {
       CalculationMethod.EGYPTIAN
     }
 
-    val prayerTimes = PrayerTimeCalculator.calculatePrayerTimes(
-      latitude = lat,
-      longitude = lon,
-      method = methodEnum,
-      minuteOffsets = minuteOffsets
-    )
-
-    val prayers = listOf(
-      Triple("fajr", "الفجر", prayerTimes.fajr),
-      Triple("dhuhr", "الظهر", prayerTimes.dhuhr),
-      Triple("asr", "العصر", prayerTimes.asr),
-      Triple("maghrib", "المغرب", prayerTimes.maghrib),
-      Triple("isha", "العشاء", prayerTimes.isha)
-    )
-
     val now = System.currentTimeMillis()
     val workManager = WorkManager.getInstance(context)
 
-    for ((key, arabicName, timeStr) in prayers) {
-      val delayMillis = calculateDelayToPrayer(timeStr, now)
+    val todayCal = Calendar.getInstance()
+    val tomorrowCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+
+    val todayPrayers = PrayerTimeCalculator.calculatePrayerTimes(
+      latitude = lat,
+      longitude = lon,
+      method = methodEnum,
+      minuteOffsets = minuteOffsets,
+      cityName = city,
+      targetCalendar = todayCal
+    )
+
+    val tomorrowPrayers = PrayerTimeCalculator.calculatePrayerTimes(
+      latitude = lat,
+      longitude = lon,
+      method = methodEnum,
+      minuteOffsets = minuteOffsets,
+      cityName = city,
+      targetCalendar = tomorrowCal
+    )
+
+    val prayerKeys = listOf(
+      "fajr" to ("الفجر" to Pair(todayPrayers.fajr, tomorrowPrayers.fajr)),
+      "dhuhr" to ("الظهر" to Pair(todayPrayers.dhuhr, tomorrowPrayers.dhuhr)),
+      "asr" to ("العصر" to Pair(todayPrayers.asr, tomorrowPrayers.asr)),
+      "maghrib" to ("المغرب" to Pair(todayPrayers.maghrib, tomorrowPrayers.maghrib)),
+      "isha" to ("العشاء" to Pair(todayPrayers.isha, tomorrowPrayers.isha))
+    )
+
+    for ((key, data) in prayerKeys) {
+      val (arabicName, timesPair) = data
+      val (todayTime, tomorrowTime) = timesPair
+
+      val todayDelay = calculateDelayForToday(todayTime, now)
+      val (scheduledTime, delayMillis) = if (todayDelay > 0) {
+        Pair(todayTime, todayDelay)
+      } else {
+        Pair(tomorrowTime, calculateDelayForTomorrow(tomorrowTime, now))
+      }
+
       if (delayMillis > 0) {
         val inputData = workDataOf(
           PrayerNotificationWorker.KEY_PRAYER_NAME to arabicName,
           PrayerNotificationWorker.KEY_LOCATION_NAME to city,
-          PrayerNotificationWorker.KEY_PRAYER_TIME to timeStr
+          PrayerNotificationWorker.KEY_PRAYER_TIME to scheduledTime
         )
 
         val request = OneTimeWorkRequestBuilder<PrayerNotificationWorker>()
@@ -119,9 +142,9 @@ object PrayerWorkScheduler {
       }
     }
 
-    // Schedule Periodic Worker to refresh prayer schedules every 12 hours
+    // Schedule Periodic Worker to refresh prayer schedules every 6 hours
     val periodicReschedule = PeriodicWorkRequestBuilder<DailyPrayerRescheduleWorker>(
-      12, TimeUnit.HOURS
+      6, TimeUnit.HOURS
     ).build()
 
     workManager.enqueueUniquePeriodicWork(
@@ -131,7 +154,7 @@ object PrayerWorkScheduler {
     )
   }
 
-  private fun calculateDelayToPrayer(timeStr: String, nowMillis: Long): Long {
+  private fun calculateDelayForToday(timeStr: String, nowMillis: Long): Long {
     val parts = timeStr.split(":")
     if (parts.size != 2) return 0L
     val hour = parts[0].toIntOrNull() ?: return 0L
@@ -144,9 +167,22 @@ object PrayerWorkScheduler {
       set(Calendar.MILLISECOND, 0)
     }
 
-    // If prayer time has passed today, schedule for tomorrow
-    if (cal.timeInMillis <= nowMillis) {
-      cal.add(Calendar.DAY_OF_YEAR, 1)
+    val delay = cal.timeInMillis - nowMillis
+    return if (delay > 0) delay else 0L
+  }
+
+  private fun calculateDelayForTomorrow(timeStr: String, nowMillis: Long): Long {
+    val parts = timeStr.split(":")
+    if (parts.size != 2) return 0L
+    val hour = parts[0].toIntOrNull() ?: return 0L
+    val minute = parts[1].toIntOrNull() ?: return 0L
+
+    val cal = Calendar.getInstance().apply {
+      add(Calendar.DAY_OF_YEAR, 1)
+      set(Calendar.HOUR_OF_DAY, hour)
+      set(Calendar.MINUTE, minute)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
     }
 
     return cal.timeInMillis - nowMillis

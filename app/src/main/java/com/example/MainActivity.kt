@@ -135,7 +135,8 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
       themeTextColor = themeColors.textHex,
       themeCardColor = themeColors.cardHex,
       isTajweedEnabled = themeColors.isTajweedEnabled,
-      onOpenSettings = { isSettingsDialogOpen = true }
+      onOpenSettings = { isSettingsDialogOpen = true },
+      onToggleDayNight = { viewModel.toggleDayNightMode() }
     )
   } else {
     Scaffold(
@@ -184,6 +185,18 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
               }
             }
 
+            // Quick Day / Night Mode Toggle (حماية العين - التبديل الفوري بين الوضع النهاري والليلي)
+            IconButton(
+              onClick = { viewModel.toggleDayNightMode() },
+              modifier = Modifier.testTag("day_night_toggle_button")
+            ) {
+              Icon(
+                imageVector = if (themeColors.isDarkBg) Icons.Default.LightMode else Icons.Default.DarkMode,
+                contentDescription = if (themeColors.isDarkBg) "التبديل إلى الوضع النهاري" else "التبديل إلى الوضع الليلي لحماية العين",
+                tint = if (themeColors.isDarkBg) IslamicGold else Color.White
+              )
+            }
+
             // Settings Dialog Button (مكان الإعدادات الشاملة)
             IconButton(
               onClick = { isSettingsDialogOpen = true },
@@ -209,14 +222,14 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
             }
           },
           colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = IslamicGreen,
+            containerColor = if (themeColors.isDarkBg) Color(0xFF141C16) else IslamicGreen,
             titleContentColor = Color.White
           )
         )
       },
       bottomBar = {
         NavigationBar(
-          containerColor = Color.White,
+          containerColor = Color(themeColors.cardHex),
           tonalElevation = 8.dp
         ) {
           AppTab.entries.forEach { tab ->
@@ -235,7 +248,8 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
                 Icon(
                   imageVector = icon,
                   contentDescription = tab.title,
-                  tint = if (isSelected) IslamicGreen else Color.Gray
+                  tint = if (isSelected) (if (themeColors.isDarkBg) IslamicGold else IslamicGreen)
+                         else if (themeColors.isDarkBg) Color(0xFF9E9E9E) else Color.Gray
                 )
               },
               label = {
@@ -249,11 +263,12 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
                   },
                   fontSize = 11.sp,
                   fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                  color = if (isSelected) IslamicGreen else Color.Gray
+                  color = if (isSelected) (if (themeColors.isDarkBg) IslamicGold else IslamicGreen)
+                          else if (themeColors.isDarkBg) Color(0xFF9E9E9E) else Color.Gray
                 )
               },
               colors = NavigationBarItemDefaults.colors(
-                indicatorColor = IslamicGreen.copy(alpha = 0.12f)
+                indicatorColor = (if (themeColors.isDarkBg) IslamicGold else IslamicGreen).copy(alpha = 0.16f)
               )
             )
           }
@@ -334,7 +349,12 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
           }
 
           AppTab.QIBLA -> {
-            QiblaScreen(qiblaState = qiblaState)
+            QiblaScreen(
+              qiblaState = qiblaState,
+              userLocation = userLocation,
+              onRefreshLocation = { viewModel.refreshLocation() },
+              onSelectCity = { city -> viewModel.selectPredefinedCity(city) }
+            )
           }
 
           AppTab.AUDIO -> {

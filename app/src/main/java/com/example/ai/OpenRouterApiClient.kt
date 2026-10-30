@@ -26,10 +26,12 @@ object OpenRouterApiClient {
   private const val FALLBACK_USER_KEY = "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"
 
   private val SUPPORTED_MODELS = listOf(
+    "nvidia/nemotron-3.5-lightning:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "liquid/lfm-2.5-2.6b:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     "google/gemini-2.5-flash",
-    "google/gemini-flash-1.5",
-    "meta-llama/llama-3.1-8b-instruct:free",
-    "google/gemini-2.0-flash-exp:free"
+    "google/gemini-flash-1.5"
   )
 
   fun getApiKey(context: Context? = null): String {

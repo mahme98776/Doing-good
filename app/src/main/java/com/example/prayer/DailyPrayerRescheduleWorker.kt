@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.location.LocationService
+import com.example.location.UserLocation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 class DailyPrayerRescheduleWorker(
   private val context: Context,
@@ -17,13 +20,19 @@ class DailyPrayerRescheduleWorker(
     val enabled = prefs.getBoolean("prayer_notifications_enabled", true)
     if (enabled) {
       val locationService = LocationService(context)
-      if (locationService.hasLocationPermission()) {
-        locationService.requestCurrentCoordinates { userLocation ->
-          PrayerWorkScheduler.scheduleAllPrayers(context, userLocation)
+      val userLocation = if (locationService.hasLocationPermission()) {
+        try {
+          suspendCancellableCoroutine<UserLocation> { cont ->
+            locationService.requestCurrentCoordinates { loc ->
+              if (cont.isActive) cont.resume(loc)
+            }
+          }
+        } catch (_: Exception) {
+          null
         }
-      } else {
-        PrayerWorkScheduler.scheduleAllPrayers(context)
-      }
+      } else null
+
+      PrayerWorkScheduler.scheduleAllPrayers(context, userLocation)
     }
     Result.success()
   }

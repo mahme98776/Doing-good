@@ -81,6 +81,7 @@ fun SurahReaderScreen(
   themeCardColor: Long? = null,
   isTajweedEnabled: Boolean = true,
   onOpenSettings: () -> Unit = {},
+  onToggleDayNight: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   BackHandler { onBack() }
@@ -246,6 +247,21 @@ fun SurahReaderScreen(
 
             Spacer(modifier = Modifier.width(4.dp))
 
+            // Quick Day / Night Eye-Protection Mode Button
+            IconButton(
+              onClick = onToggleDayNight,
+              modifier = Modifier.size(36.dp).testTag("reader_day_night_btn")
+            ) {
+              val isDark = com.example.ui.theme.ColorPaletteHelper.getLuminance(effectiveBg) < 0.4
+              Icon(
+                imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                contentDescription = if (isDark) "التبديل إلى الوضع النهاري" else "التبديل إلى الوضع الليلي لحماية العين",
+                tint = if (isDark) IslamicGold else Color.White
+              )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
             // Settings Button (مكان الإعدادات المجمع للألوان والخط والتفسير)
             IconButton(
               onClick = onOpenSettings,
@@ -258,7 +274,9 @@ fun SurahReaderScreen(
               )
             }
           },
-          colors = TopAppBarDefaults.topAppBarColors(containerColor = IslamicGreen)
+          colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = if (com.example.ui.theme.ColorPaletteHelper.getLuminance(effectiveBg) < 0.4) Color(0xFF141C16) else IslamicGreen
+          )
         )
 
         // Surah Navigation Strip (السورة السابقة / السورة التالية)

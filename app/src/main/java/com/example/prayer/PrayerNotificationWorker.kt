@@ -97,9 +97,12 @@ class PrayerNotificationWorker(
         val adhanPlayer = AdhanPlayerManager(context)
         adhanPlayer.playAdhan(prayerName)
       }
-    } catch (_: Exception) {
-      // Ignore audio error in background worker
-    }
+    } catch (_: Exception) {}
+
+    // Automatically refresh and schedule the upcoming prayers for the next days
+    try {
+      PrayerWorkScheduler.scheduleAllPrayers(context)
+    } catch (_: Exception) {}
 
     return Result.success()
   }

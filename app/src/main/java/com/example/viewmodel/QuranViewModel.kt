@@ -229,6 +229,11 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun toggleDayNightMode() {
+    val willBeDark = !_themeColors.value.isDarkBg
+    toggleBackgroundDark(willBeDark)
+  }
+
   fun toggleFavorite(surah: Surah, ayah: Ayah) {
     val key = "${surah.number}:${ayah.numberInSurah}"
     val current = _favoriteAyahs.value.toMutableSet()
@@ -574,7 +579,8 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       latitude = loc.latitude,
       longitude = loc.longitude,
       method = _selectedCalculationMethod.value,
-      minuteOffsets = _minuteOffsets.value
+      minuteOffsets = _minuteOffsets.value,
+      cityName = loc.cityName
     ).copy(locationName = loc.cityName)
     _prayerTimes.value = calc
   }
