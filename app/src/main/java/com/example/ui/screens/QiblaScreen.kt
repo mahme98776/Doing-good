@@ -1,10 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -20,11 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.NearMe
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,6 +47,7 @@ import com.example.location.PredefinedCity
 import com.example.location.UserLocation
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -59,12 +59,39 @@ fun QiblaScreen(
   userLocation: UserLocation = UserLocation(),
   onRefreshLocation: () -> Unit = {},
   onSelectCity: (PredefinedCity) -> Unit = {},
+  onStartCompass: () -> Unit = {},
+  onStopCompass: () -> Unit = {},
+  onManualHeadingChange: (Float) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
   var wasAligned by remember { mutableStateOf(false) }
   var showCityDialog by remember { mutableStateOf(false) }
   val colorScheme = MaterialTheme.colorScheme
+
+  val locationPermissionLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestMultiplePermissions()
+  ) { perms ->
+    if (perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+        perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+      onRefreshLocation()
+    }
+  }
+
+  // Ensure sensors and GPS are started when the screen is viewed
+  DisposableEffect(Unit) {
+    onStartCompass()
+    if (!userLocation.isDetected) {
+      locationPermissionLauncher.launch(
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+      )
+    } else {
+      onRefreshLocation()
+    }
+    onDispose {
+      onStopCompass()
+    }
+  }
 
   // Haptic feedback vibration when phone aligns directly with Kaaba direction
   LaunchedEffect(qiblaState.isAligned) {
@@ -90,7 +117,7 @@ fun QiblaScreen(
 
   val animatedAzimuth by animateFloatAsState(
     targetValue = -qiblaState.azimuth,
-    animationSpec = tween(durationMillis = 200),
+    animationSpec = tween(durationMillis = 180),
     label = "compass_rotation"
   )
 
@@ -128,13 +155,13 @@ fun QiblaScreen(
             modifier = Modifier
               .size(36.dp)
               .clip(CircleShape)
-              .background(IslamicGreen.copy(alpha = 0.12f)),
+              .background(if (userLocation.isDetected) IslamicGreen.copy(alpha = 0.15f) else IslamicGold.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
           ) {
             Icon(
               imageVector = Icons.Default.LocationOn,
               contentDescription = null,
-              tint = IslamicGreen,
+              tint = if (userLocation.isDetected) IslamicGreen else IslamicGold,
               modifier = Modifier.size(20.dp)
             )
           }
@@ -142,14 +169,29 @@ fun QiblaScreen(
           Spacer(modifier = Modifier.width(10.dp))
 
           Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Text(
+                text = userLocation.cityName,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = if (userLocation.isDetected) IslamicGreen.copy(alpha = 0.15f) else IslamicGold.copy(alpha = 0.2f)
+              ) {
+                Text(
+                  text = if (userLocation.isDetected) "GPS نشط ومضبوط" else "تحديد يدوي",
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = if (userLocation.isDetected) IslamicGreen else IslamicGold,
+                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+              }
+            }
             Text(
-              text = userLocation.cityName,
-              fontSize = 13.sp,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-              text = "إحداثيات: ${String.format("%.2f", userLocation.latitude)}°N, ${String.format("%.2f", userLocation.longitude)}°E (انقر للتغيير)",
+              text = "إحداثيات: ${String.format(Locale.US, "%.2f", userLocation.latitude)}°N, ${String.format(Locale.US, "%.2f", userLocation.longitude)}°E (انقر للتغيير)",
               fontSize = 10.sp,
               color = Color.Gray
             )
@@ -157,11 +199,16 @@ fun QiblaScreen(
         }
 
         IconButton(
-          onClick = onRefreshLocation,
+          onClick = {
+            locationPermissionLauncher.launch(
+              arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
+            onRefreshLocation()
+          },
           modifier = Modifier.size(36.dp).testTag("refresh_qibla_location_btn")
         ) {
           Icon(
-            imageVector = Icons.Default.Refresh,
+            imageVector = Icons.Default.MyLocation,
             contentDescription = "تحديث الموقع عبر GPS",
             tint = IslamicGreen,
             modifier = Modifier.size(20.dp)
@@ -178,80 +225,48 @@ fun QiblaScreen(
         containerColor = if (qiblaState.isAligned) IslamicGreen.copy(alpha = 0.18f)
         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
       ),
-      border = if (qiblaState.isAligned) {
-        androidx.compose.foundation.BorderStroke(1.5.dp, IslamicGreen)
-      } else null
+      border = if (qiblaState.isAligned) androidx.compose.foundation.BorderStroke(1.5.dp, IslamicGreen) else null
     ) {
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(14.dp),
+          .padding(vertical = 12.dp, horizontal = 16.dp),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Box(
-          modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(if (qiblaState.isAligned) IslamicGreen else IslamicGold.copy(alpha = 0.2f)),
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(
-            imageVector = if (qiblaState.isAligned) Icons.Default.CheckCircle else Icons.Default.NearMe,
-            contentDescription = null,
-            tint = if (qiblaState.isAligned) Color.White else IslamicGold,
-            modifier = Modifier.size(24.dp)
-          )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column {
-          Text(
-            text = if (qiblaState.isAligned) "أنت تواجه القبلة المشرفة الآن تماماً ✓" else "وجّه الهاتف نحو علامة الكعبة المشرفة",
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = if (qiblaState.isAligned) IslamicGreen else MaterialTheme.colorScheme.onSurface
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = if (qiblaState.isAligned) "تقبل الله صلاتكم وطاعتكم" else "درجة زاوية الكعبة: ${qiblaState.qiblaDirection.roundToInt()}° • بعد مكة المكرمة: ${qiblaState.distanceKm.roundToInt()} كم",
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-        }
+        Icon(
+          imageVector = if (qiblaState.isAligned) Icons.Default.CheckCircle else Icons.Default.Explore,
+          contentDescription = null,
+          tint = if (qiblaState.isAligned) IslamicGreen else IslamicGold,
+          modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+          text = if (qiblaState.isAligned) "أنت الآن في اتجاه القبلة الشريفة تماماً 🕋"
+          else "قم بتدوير الهاتف حتى يتطابق السهم الذهبي مع الكعبة",
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp,
+          color = if (qiblaState.isAligned) IslamicGreen else MaterialTheme.colorScheme.onSurface
+        )
       }
     }
 
-    // 3. Interactive Kaaba Compass Dial
+    // 3. Central Qibla Compass Dial (Fixed Arrow with Rotating Compass)
     Box(
       modifier = Modifier
-        .size(310.dp)
+        .size(270.dp)
         .testTag("qibla_compass_dial"),
       contentAlignment = Alignment.Center
     ) {
-      // Outer Glow when Aligned
-      if (qiblaState.isAligned) {
-        Box(
-          modifier = Modifier
-            .size(300.dp)
-            .clip(CircleShape)
-            .background(
-              Brush.radialGradient(
-                colors = listOf(IslamicGreen.copy(alpha = 0.35f), Color.Transparent)
-              )
-            )
-        )
-      }
-
-      // Rotating Compass Dial
+      // Rotating Compass Background Disc
       Box(
         modifier = Modifier
           .fillMaxSize()
           .rotate(animatedAzimuth)
       ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+          val radius = size.minDimension / 2 - 12.dp.toPx()
           val center = Offset(size.width / 2, size.height / 2)
-          val radius = size.minDimension / 2 - 14.dp.toPx()
 
           // Outer Metallic Ring
           drawCircle(
@@ -278,47 +293,21 @@ fun QiblaScreen(
               isMedium -> radius - 10.dp.toPx()
               else -> radius - 6.dp.toPx()
             }
-            val start = Offset(center.x + startR * cos(rad).toFloat(), center.y + startR * sin(rad).toFloat())
-            val end = Offset(center.x + radius * cos(rad).toFloat(), center.y + radius * sin(rad).toFloat())
+            val startX = center.x + startR * cos(rad).toFloat()
+            val startY = center.y + startR * sin(rad).toFloat()
+            val endX = center.x + radius * cos(rad).toFloat()
+            val endY = center.y + radius * sin(rad).toFloat()
 
             drawLine(
-              color = if (deg == 0) Color(0xFFD32F2F) else if (isMajor) Color(0xFF333333) else Color(0xFF9E9E9E),
-              start = start,
-              end = end,
-              strokeWidth = if (isMajor) 3.5.dp.toPx() else if (isMedium) 2.dp.toPx() else 1.dp.toPx()
+              color = if (isMajor) IslamicGreen else if (isDarkDial) Color(0xFF6B7280) else Color(0xFFB0BEC5),
+              start = Offset(startX, startY),
+              end = Offset(endX, endY),
+              strokeWidth = if (isMajor) 2.5f else 1.5f
             )
           }
 
-          // Qibla Direction Kaaba Marker (Golden Circle with Green Emerald center)
-          val qiblaRad = Math.toRadians((qiblaState.qiblaDirection - 90).toDouble())
-          val qX = center.x + (radius - 24.dp.toPx()) * cos(qiblaRad).toFloat()
-          val qY = center.y + (radius - 24.dp.toPx()) * sin(qiblaRad).toFloat()
-
-          // Qibla pointer line from center towards Kaaba
-          drawLine(
-            color = Color(0xFF2E7D32).copy(alpha = 0.5f),
-            start = center,
-            end = Offset(qX, qY),
-            strokeWidth = 2.dp.toPx()
-          )
-
-          drawCircle(
-            color = Color(0xFFC59B27),
-            radius = 14.dp.toPx(),
-            center = Offset(qX, qY)
-          )
-          drawCircle(
-            color = Color(0xFF1B5E20),
-            radius = 10.dp.toPx(),
-            center = Offset(qX, qY)
-          )
-          drawCircle(
-            color = Color.White,
-            radius = 4.dp.toPx(),
-            center = Offset(qX, qY)
-          )
-
-          // North Needle Arrow (Red Pointer)
+          // Four Cardinal Directions Markers
+          // North Arrow (Red)
           val northArrow = Path().apply {
             moveTo(center.x, center.y - radius + 18.dp.toPx())
             lineTo(center.x - 10.dp.toPx(), center.y - 10.dp.toPx())
@@ -333,9 +322,9 @@ fun QiblaScreen(
             lineTo(center.x, center.y - 4.dp.toPx())
             close()
           }
-          drawPath(northRight, color = Color(0xFFB71C1C))
+          drawPath(northRight, color = Color(0xFFC62828))
 
-          // South Needle Arrow (Gray Pointer)
+          // South Arrow (Dark Grey)
           val southArrow = Path().apply {
             moveTo(center.x, center.y + radius - 18.dp.toPx())
             lineTo(center.x - 10.dp.toPx(), center.y + 10.dp.toPx())
@@ -351,6 +340,90 @@ fun QiblaScreen(
             close()
           }
           drawPath(southRight, color = Color(0xFF616161))
+        }
+
+        // Cardinal Letter Badges
+        Box(modifier = Modifier.fillMaxSize()) {
+          Text(
+            text = "ش (N)",
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = Color(0xFFE53935),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp)
+          )
+          Text(
+            text = "ج (S)",
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = Color.Gray,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)
+          )
+          Text(
+            text = "ق (E)",
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = Color.Gray,
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp)
+          )
+          Text(
+            text = "غ (W)",
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = Color.Gray,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp)
+          )
+        }
+      }
+
+      // Dynamic Golden Kaaba Indicator Arrow (Relative to Qibla Angle)
+      val relativeQiblaAngle = (qiblaState.qiblaDirection - qiblaState.azimuth)
+      val animatedQiblaPointer by animateFloatAsState(
+        targetValue = relativeQiblaAngle,
+        animationSpec = tween(durationMillis = 180),
+        label = "qibla_pointer"
+      )
+
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .rotate(animatedQiblaPointer)
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxHeight(0.5f)
+            .align(Alignment.TopCenter),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Top
+        ) {
+          Box(
+            modifier = Modifier
+              .size(38.dp)
+              .clip(CircleShape)
+              .background(if (qiblaState.isAligned) IslamicGreen else IslamicGold)
+              .border(2.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(
+              imageVector = Icons.Default.NearMe,
+              contentDescription = "اتجاه القبلة",
+              tint = Color.White,
+              modifier = Modifier.size(24.dp)
+            )
+          }
+
+          Box(
+            modifier = Modifier
+              .width(3.dp)
+              .weight(1f)
+              .background(
+                Brush.verticalGradient(
+                  listOf(
+                    if (qiblaState.isAligned) IslamicGreen else IslamicGold,
+                    Color.Transparent
+                  )
+                )
+              )
+          )
         }
       }
 
@@ -380,6 +453,41 @@ fun QiblaScreen(
       }
     }
 
+    // Manual Heading Slider / Buttons if sensor is missing
+    if (!qiblaState.hasSensor) {
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+      ) {
+        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = "الجهاز بدون مستشعر مغناطيسي - يمكنك تدوير البوصلة يدوياً للمحاذاة:",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            FilledTonalButton(onClick = { onManualHeadingChange(qiblaState.azimuth - 15f) }) {
+              Text("⟲ -15°")
+            }
+            Text(
+              text = "${qiblaState.azimuth.roundToInt()}°",
+              fontWeight = FontWeight.Bold,
+              fontSize = 15.sp,
+              color = IslamicGreen
+            )
+            FilledTonalButton(onClick = { onManualHeadingChange(qiblaState.azimuth + 15f) }) {
+              Text("+15° ⟳")
+            }
+          }
+        }
+      }
+    }
+
     // 4. Metrics Dashboard (3-Column Card)
     Card(
       modifier = Modifier.fillMaxWidth(),
@@ -395,7 +503,7 @@ fun QiblaScreen(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text("زاوية القبلة", fontSize = 11.sp, color = Color.Gray)
+          Text("زاوية القبلة بالـ GPS", fontSize = 11.sp, color = Color.Gray)
           Spacer(modifier = Modifier.height(2.dp))
           Text(
             text = "${qiblaState.qiblaDirection.roundToInt()}°",
@@ -458,7 +566,7 @@ fun QiblaScreen(
       onDismissRequest = { showCityDialog = false },
       title = {
         Text(
-          text = "اختر المدينة لحساب اتجاه القبلة",
+          text = "اختر المدينة لحساب اتجاه القبلة ومواقيتها",
           fontWeight = FontWeight.Bold,
           color = IslamicGreen
         )

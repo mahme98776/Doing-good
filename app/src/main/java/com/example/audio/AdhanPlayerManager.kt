@@ -93,21 +93,43 @@ class AdhanPlayerManager(private val context: Context) {
               .build()
           )
           setDataSource(currentVoice.streamUrl)
-          setOnPreparedListener { mp ->
-            _state.value = _state.value.copy(isBuffering = false)
-            mp.start()
+        }
+        player.setOnPreparedListener { mp ->
+          if (mediaPlayer !== player) {
+            try {
+              mp.setOnPreparedListener(null)
+              mp.setOnCompletionListener(null)
+              mp.setOnErrorListener(null)
+              mp.reset()
+              mp.release()
+            } catch (_: Exception) {}
+            return@setOnPreparedListener
           }
-          setOnCompletionListener {
+          _state.value = _state.value.copy(isBuffering = false)
+          try {
+            mp.start()
+          } catch (_: Exception) {}
+        }
+        player.setOnCompletionListener {
+          if (mediaPlayer === player) {
             _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
           }
-          setOnErrorListener { _, _, _ ->
-            // Fallback to local audio if streaming fails
+        }
+        player.setOnErrorListener { mp, _, _ ->
+          try {
+            mp.setOnPreparedListener(null)
+            mp.setOnCompletionListener(null)
+            mp.setOnErrorListener(null)
+            mp.reset()
+            mp.release()
+          } catch (_: Exception) {}
+          if (mediaPlayer === player) {
             playLocalAdhan()
-            true
           }
-          prepareAsync()
+          true
         }
         mediaPlayer = player
+        player.prepareAsync()
       } catch (_: Exception) {
         playLocalAdhan()
       }
@@ -116,7 +138,6 @@ class AdhanPlayerManager(private val context: Context) {
 
   private fun playLocalAdhan() {
     try {
-      mediaPlayer?.release()
       val player = MediaPlayer.create(context, R.raw.adhan_makkah).apply {
         setAudioAttributes(
           AudioAttributes.Builder()
@@ -126,10 +147,12 @@ class AdhanPlayerManager(private val context: Context) {
         )
       }
       player.setOnCompletionListener {
-        _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+        if (mediaPlayer === player) {
+          _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+        }
       }
-      player.start()
       mediaPlayer = player
+      player.start()
       _state.value = _state.value.copy(isBuffering = false, isPlaying = true)
     } catch (_: Exception) {
       _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
@@ -137,17 +160,39 @@ class AdhanPlayerManager(private val context: Context) {
   }
 
   fun stopAdhan() {
-    try {
-      mediaPlayer?.stop()
-      mediaPlayer?.reset()
-      mediaPlayer?.release()
-    } catch (_: Exception) {}
+    val player = mediaPlayer
     mediaPlayer = null
+    if (player != null) {
+      try {
+        player.setOnPreparedListener(null)
+        player.setOnCompletionListener(null)
+        player.setOnErrorListener(null)
+      } catch (_: Exception) {}
+
+      try {
+        if (player.isPlaying) {
+          player.pause()
+        }
+      } catch (_: Exception) {}
+
+      try {
+        player.reset()
+      } catch (_: Exception) {}
+
+      try {
+        player.release()
+      } catch (_: Exception) {}
+    }
     _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
   }
 
   fun togglePlayPause() {
-    if (_state.value.isPlaying) {
+    val isCurrentlyPlaying = try {
+      mediaPlayer?.isPlaying == true || _state.value.isPlaying
+    } catch (_: Exception) {
+      _state.value.isPlaying
+    }
+    if (isCurrentlyPlaying) {
       stopAdhan()
     } else {
       playAdhan("الصلاة")

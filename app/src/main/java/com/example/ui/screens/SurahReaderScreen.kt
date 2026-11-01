@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.PlaybackMode
 import com.example.audio.QuranPlayerState
+import com.example.data.QuranJuzHizbData
 import com.example.data.TafseerRepository
 import com.example.data.TafseerSource
 import com.example.model.Ayah
@@ -142,8 +143,12 @@ fun SurahReaderScreen(
                 fontSize = 18.sp,
                 color = Color.White
               )
+              val targetJuz = targetAyah?.let { QuranJuzHizbData.getJuzForAyah(surah.number, it) }
+                ?: QuranJuzHizbData.getJuzForAyah(surah.number, 1)
+              val targetHizb = targetAyah?.let { QuranJuzHizbData.getHizbForAyah(surah.number, it) }
+                ?: QuranJuzHizbData.getHizbForAyah(surah.number, 1)
               Text(
-                text = "${surah.revelationType} • ${surah.numberOfAyahs} آيات • صـ ${surah.pageNumber}",
+                text = "${surah.revelationType} • الجزء $targetJuz • الحزب $targetHizb • صـ ${surah.pageNumber}",
                 fontSize = 11.sp,
                 color = IslamicGold
               )
@@ -640,6 +645,61 @@ fun AyahCard(
         .fillMaxWidth()
         .padding(14.dp)
     ) {
+      val startingHizb = remember(ayah.surahNumber, ayah.numberInSurah) {
+        QuranJuzHizbData.HIZB_LIST.find {
+          it.startSurahNumber == ayah.surahNumber && it.startAyahNumber == ayah.numberInSurah
+        }
+      }
+
+      if (startingHizb != null) {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = IslamicGold.copy(alpha = 0.15f),
+          border = BorderStroke(1.dp, IslamicGold),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp)
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Text(
+              text = "۞ بداية الحزب ${startingHizb.number} (${if (startingHizb.isSecondHalf) "النصف الثاني من الجزء ${startingHizb.juzNumber}" else "بداية الجزء ${startingHizb.juzNumber}"})",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = IslamicGold
+            )
+            Text(
+              text = "صـ ${startingHizb.startPageNumber}",
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              color = IslamicGold
+            )
+          }
+        }
+      }
+
+      if (isHighlighted) {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = IslamicGreen.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, IslamicGreen),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+        ) {
+          Text(
+            text = "✓ الموضع المحدد: الجزء ${QuranJuzHizbData.getJuzForAyah(surah.number, ayah.numberInSurah)} • الحزب ${QuranJuzHizbData.getHizbForAyah(surah.number, ayah.numberInSurah)} • صفحة ${surah.pageNumber}",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = IslamicGreen,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+          )
+        }
+      }
+
       // Verse Text with Tajweed Coloring
       val activeTextColor = Color(themeTextColor ?: themeMode.textHex)
       val colorizedText = remember(ayah.text, activeTextColor, isTajweedEnabled) {

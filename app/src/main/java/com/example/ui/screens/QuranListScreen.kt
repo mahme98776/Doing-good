@@ -21,8 +21,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.HizbDefinition
+import com.example.data.JuzDefinition
+import com.example.data.QuranJuzHizbData
 import com.example.data.QuranRepository
 import com.example.data.local.QuranRoomRepository
 import com.example.model.Surah
@@ -370,35 +374,21 @@ fun QuranListScreen(
           }
 
           QuranBrowseMode.JUZ -> {
-            // 30 Juz items with contained surahs
-            items(30) { index ->
-              val juzNumber = index + 1
-              val juzTitle = QuranRoomRepository.getJuzTitle(juzNumber)
-              val surahsInJuz = surahs.filter { QuranRoomRepository.getJuzForSurah(it.number) == juzNumber }
-
+            // 30 Juz items with verified Ayah navigation
+            items(QuranJuzHizbData.JUZ_LIST, key = { it.number }) { juzDef ->
               JuzCardItem(
-                juzNumber = juzNumber,
-                juzTitle = juzTitle,
-                surahs = surahsInJuz,
-                onSurahClick = onSurahClick
+                juz = juzDef,
+                onNavigateToAyah = onAyahClick
               )
             }
           }
 
           QuranBrowseMode.HIZB -> {
-            // 60 Hizb items
-            items(60) { index ->
-              val hizbNumber = index + 1
-              val associatedJuz = ((hizbNumber - 1) / 2) + 1
-              val startSurah = surahs.firstOrNull { QuranRoomRepository.getHizbForSurah(it.number) == hizbNumber }
-                ?: surahs.firstOrNull { QuranRoomRepository.getJuzForSurah(it.number) == associatedJuz }
-                ?: surahs[0]
-
+            // 60 Hizb items with verified Ayah navigation
+            items(QuranJuzHizbData.HIZB_LIST, key = { it.number }) { hizbDef ->
               HizbCardItem(
-                hizbNumber = hizbNumber,
-                associatedJuz = associatedJuz,
-                startSurah = startSurah,
-                onClick = { onSurahClick(startSurah) }
+                hizb = hizbDef,
+                onClick = { onAyahClick(hizbDef.startSurahNumber, hizbDef.startAyahNumber) }
               )
             }
           }
@@ -602,20 +592,20 @@ fun SurahCardItem(
 
 @Composable
 fun JuzCardItem(
-  juzNumber: Int,
-  juzTitle: String,
-  surahs: List<Surah>,
-  onSurahClick: (Surah) -> Unit
+  juz: JuzDefinition,
+  onNavigateToAyah: (surahNumber: Int, ayahNumber: Int) -> Unit
 ) {
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .testTag("juz_card_$juzNumber"),
-    shape = RoundedCornerShape(14.dp),
+      .clickable { onNavigateToAyah(juz.startSurahNumber, juz.startAyahNumber) }
+      .testTag("juz_card_${juz.number}"),
+    shape = RoundedCornerShape(16.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
   ) {
-    Column(modifier = Modifier.padding(14.dp)) {
+    Column(modifier = Modifier.padding(16.dp)) {
+      // Top Row: Juz Number badge, Name, Page badge
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -624,58 +614,157 @@ fun JuzCardItem(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Box(
             modifier = Modifier
-              .size(36.dp)
+              .size(42.dp)
               .clip(CircleShape)
               .background(IslamicGold.copy(alpha = 0.15f))
-              .border(1.dp, IslamicGold, CircleShape),
+              .border(1.5.dp, IslamicGold, CircleShape),
             contentAlignment = Alignment.Center
           ) {
             Text(
-              text = "$juzNumber",
-              fontSize = 14.sp,
+              text = "${juz.number}",
+              fontSize = 16.sp,
               fontWeight = FontWeight.Bold,
               color = IslamicGold
             )
           }
-          Spacer(modifier = Modifier.width(10.dp))
-          Text(
-            text = juzTitle,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            color = IslamicGreen
-          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Column {
+            Text(
+              text = "${juz.name}: ${juz.openingPhrase}",
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = "البداية: سورة ${juz.startSurahName} (الآية ${juz.startAyahNumber})",
+              fontSize = 12.sp,
+              color = IslamicGreen,
+              fontWeight = FontWeight.SemiBold
+            )
+          }
         }
 
         Surface(
-          shape = RoundedCornerShape(6.dp),
-          color = IslamicGreen.copy(alpha = 0.08f)
+          shape = RoundedCornerShape(8.dp),
+          color = IslamicGold.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, IslamicGold.copy(alpha = 0.3f))
         ) {
           Text(
-            text = "${surahs.size} سور",
-            fontSize = 11.sp,
+            text = "صـ ${juz.startPageNumber}",
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = IslamicGreen,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            color = IslamicGold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
           )
         }
       }
 
-      if (surahs.isNotEmpty()) {
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // Verse Snippet (مطلع الجزء)
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+      ) {
+        Text(
+          text = "﴿ ${juz.firstAyahSnippet} ﴾",
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Medium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      // Ahzab buttons inside Juz
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        val h1 = QuranJuzHizbData.getHizb(juz.firstHizbNumber)
+        val h2 = QuranJuzHizbData.getHizb(juz.secondHizbNumber)
+
+        if (h1 != null) {
+          OutlinedButton(
+            onClick = { onNavigateToAyah(h1.startSurahNumber, h1.startAyahNumber) },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(vertical = 4.dp, horizontal = 6.dp)
+          ) {
+            Text(
+              text = "الحزب ${h1.number} (ص ${h1.startPageNumber})",
+              fontSize = 11.sp,
+              maxLines = 1
+            )
+          }
+        }
+        if (h2 != null) {
+          OutlinedButton(
+            onClick = { onNavigateToAyah(h2.startSurahNumber, h2.startAyahNumber) },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(vertical = 4.dp, horizontal = 6.dp)
+          ) {
+            Text(
+              text = "الحزب ${h2.number} (ص ${h2.startPageNumber})",
+              fontSize = 11.sp,
+              maxLines = 1
+            )
+          }
+        }
+      }
+
+      if (juz.surahs.isNotEmpty()) {
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-          text = "السور المندرجة:",
+          text = "السور ونطاق الآيات في هذا الجزء:",
           fontSize = 11.sp,
           color = Color.Gray
         )
         Spacer(modifier = Modifier.height(4.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          items(surahs) { s ->
+          items(juz.surahs) { sRange ->
             SuggestionChip(
-              onClick = { onSurahClick(s) },
-              label = { Text("سورة ${s.nameArabic}", fontSize = 11.sp) }
+              onClick = { onNavigateToAyah(sRange.surahNumber, sRange.startAyah) },
+              label = {
+                Text(
+                  text = "${sRange.surahName} (${sRange.startAyah}-${sRange.endAyah})",
+                  fontSize = 11.sp
+                )
+              }
             )
           }
         }
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // Direct Action Button to open the Juz
+      Button(
+        onClick = { onNavigateToAyah(juz.startSurahNumber, juz.startAyahNumber) },
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("open_juz_button_${juz.number}"),
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = IslamicGreen)
+      ) {
+        Icon(
+          imageVector = Icons.Default.MenuBook,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+          tint = Color.White
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "قراءة الجزء ${juz.number} من سورة ${juz.startSurahName} (آية ${juz.startAyahNumber} • صـ ${juz.startPageNumber})",
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Bold,
+          color = Color.White
+        )
       }
     }
   }
@@ -683,68 +772,117 @@ fun JuzCardItem(
 
 @Composable
 fun HizbCardItem(
-  hizbNumber: Int,
-  associatedJuz: Int,
-  startSurah: Surah,
+  hizb: HizbDefinition,
   onClick: () -> Unit
 ) {
   Card(
     modifier = Modifier
       .fillMaxWidth()
       .clickable(onClick = onClick)
-      .testTag("hizb_card_$hizbNumber"),
-    shape = RoundedCornerShape(14.dp),
+      .testTag("hizb_card_${hizb.number}"),
+    shape = RoundedCornerShape(16.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
   ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(14.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(IslamicGreen.copy(alpha = 0.1f))
-            .border(1.dp, IslamicGreen, CircleShape),
-          contentAlignment = Alignment.Center
-        ) {
-          Text(
-            text = "$hizbNumber",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = IslamicGreen
-          )
+    Column(modifier = Modifier.padding(16.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier = Modifier
+              .size(42.dp)
+              .clip(CircleShape)
+              .background(IslamicGreen.copy(alpha = 0.12f))
+              .border(1.5.dp, IslamicGreen, CircleShape),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = "${hizb.number}",
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+              color = IslamicGreen
+            )
+          }
+
+          Spacer(modifier = Modifier.width(12.dp))
+
+          Column {
+            Text(
+              text = "الحزب رقم ${hizb.number}",
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = "الجزء ${hizb.juzNumber} (${if (hizb.isSecondHalf) "النصف الثاني" else "النصف الأول"}) • سورة ${hizb.startSurahName}",
+              fontSize = 12.sp,
+              color = Color.Gray
+            )
+          }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = IslamicGold.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, IslamicGold.copy(alpha = 0.3f))
+        ) {
           Text(
-            text = "الحزب رقم $hizbNumber",
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = "الجزء $associatedJuz • البداية من سورة ${startSurah.nameArabic} (ص ${startSurah.pageNumber})",
+            text = "صـ ${hizb.startPageNumber}",
             fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            fontWeight = FontWeight.Bold,
+            color = IslamicGold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
           )
         }
       }
 
-      Icon(
-        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-        contentDescription = "الانتقال للحزب",
-        tint = IslamicGreen,
-        modifier = Modifier.size(18.dp)
-      )
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // First verse snippet
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+      ) {
+        Text(
+          text = "﴿ ${hizb.firstAyahSnippet} ﴾",
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Medium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      // Direct Action Button
+      Button(
+        onClick = onClick,
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("open_hizb_button_${hizb.number}"),
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = IslamicGreen)
+      ) {
+        Icon(
+          imageVector = Icons.Default.MenuBook,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+          tint = Color.White
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "قراءة الحزب من سورة ${hizb.startSurahName} (آية ${hizb.startAyahNumber} • صـ ${hizb.startPageNumber})",
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Bold,
+          color = Color.White
+        )
+      }
     }
   }
 }

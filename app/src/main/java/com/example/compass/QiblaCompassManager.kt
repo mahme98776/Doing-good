@@ -12,10 +12,11 @@ import kotlin.math.*
 
 data class QiblaState(
   val azimuth: Float = 0f,
-  val qiblaDirection: Float = 136f, // Cairo default
+  val qiblaDirection: Float = 136f, // Default for Egypt / Cairo & Minya
   val distanceKm: Double = 1240.0,
   val isAligned: Boolean = false,
-  val hasSensor: Boolean = true
+  val hasSensor: Boolean = true,
+  val isGpsBased: Boolean = false
 )
 
 class QiblaCompassManager(private val context: Context) : SensorEventListener {
@@ -36,12 +37,37 @@ class QiblaCompassManager(private val context: Context) : SensorEventListener {
   private var hasGravity = false
   private var hasGeomagnetic = false
 
-  fun setCoordinates(latitude: Double, longitude: Double) {
+  fun setCoordinates(latitude: Double, longitude: Double, bearing: Float? = null) {
     val qAngle = calculateQiblaAngle(latitude, longitude)
     val dist = calculateDistanceKm(latitude, longitude, kaabaLat, kaabaLng)
     _state.value = _state.value.copy(
       qiblaDirection = qAngle.toFloat(),
-      distanceKm = dist
+      distanceKm = dist,
+      isGpsBased = true
+    )
+    if (bearing != null && bearing > 0f) {
+      updateAzimuth(bearing)
+    }
+  }
+
+  fun setManualAzimuth(angle: Float) {
+    updateAzimuth(angle)
+  }
+
+  fun setGpsBearing(bearing: Float) {
+    updateAzimuth(bearing)
+  }
+
+  private fun updateAzimuth(degree: Float) {
+    var deg = degree % 360f
+    if (deg < 0) deg += 360f
+    val qibla = _state.value.qiblaDirection
+    val diff = abs(deg - qibla)
+    val isAligned = diff < 4.5f || diff > 355.5f
+
+    _state.value = _state.value.copy(
+      azimuth = deg,
+      isAligned = isAligned
     )
   }
 
@@ -70,6 +96,7 @@ class QiblaCompassManager(private val context: Context) : SensorEventListener {
       val orientation = FloatArray(3)
       SensorManager.getOrientation(rotationMatrix, orientation)
       degree = Math.toDegrees(orientation[0].toDouble()).toFloat()
+      updateAzimuth(degree)
     } else {
       if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
         System.arraycopy(event.values, 0, gravity, 0, 3)
@@ -86,20 +113,10 @@ class QiblaCompassManager(private val context: Context) : SensorEventListener {
           val orientation = FloatArray(3)
           SensorManager.getOrientation(r, orientation)
           degree = Math.toDegrees(orientation[0].toDouble()).toFloat()
+          updateAzimuth(degree)
         }
       }
     }
-
-    if (degree < 0) degree += 360f
-
-    val qibla = _state.value.qiblaDirection
-    val diff = abs(degree - qibla)
-    val isAligned = diff < 3.0 || diff > 357.0
-
-    _state.value = _state.value.copy(
-      azimuth = degree,
-      isAligned = isAligned
-    )
   }
 
   override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

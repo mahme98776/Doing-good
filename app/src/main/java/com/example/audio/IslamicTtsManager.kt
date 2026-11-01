@@ -90,22 +90,46 @@ class IslamicTtsManager(private val context: Context) : TextToSpeech.OnInitListe
         }
 
         player.setOnPreparedListener { mp ->
+          if (humanMediaPlayer !== player) {
+            try {
+              mp.setOnPreparedListener(null)
+              mp.setOnCompletionListener(null)
+              mp.setOnErrorListener(null)
+              mp.reset()
+              mp.release()
+            } catch (_: Exception) {}
+            return@setOnPreparedListener
+          }
           _isSpeaking.value = true
-          mp.start()
+          try {
+            mp.start()
+          } catch (_: Exception) {}
         }
 
         player.setOnCompletionListener {
-          _isSpeaking.value = false
-          stop()
+          if (humanMediaPlayer === player) {
+            _isSpeaking.value = false
+            stop()
+          }
         }
 
-        player.setOnErrorListener { _, _, _ ->
-          speakWithLocalEngine(cleanText)
+        player.setOnErrorListener { mp, _, _ ->
+          try {
+            mp.setOnPreparedListener(null)
+            mp.setOnCompletionListener(null)
+            mp.setOnErrorListener(null)
+            mp.reset()
+            mp.release()
+          } catch (_: Exception) {}
+          if (humanMediaPlayer === player) {
+            humanMediaPlayer = null
+            speakWithLocalEngine(cleanText)
+          }
           true
         }
 
-        player.prepareAsync()
         humanMediaPlayer = player
+        player.prepareAsync()
       } catch (_: Exception) {
         speakWithLocalEngine(cleanText)
       }
@@ -122,12 +146,29 @@ class IslamicTtsManager(private val context: Context) : TextToSpeech.OnInitListe
   }
 
   fun stop() {
-    try {
-      humanMediaPlayer?.stop()
-      humanMediaPlayer?.reset()
-      humanMediaPlayer?.release()
-    } catch (_: Exception) {}
+    val player = humanMediaPlayer
     humanMediaPlayer = null
+    if (player != null) {
+      try {
+        player.setOnPreparedListener(null)
+        player.setOnCompletionListener(null)
+        player.setOnErrorListener(null)
+      } catch (_: Exception) {}
+
+      try {
+        if (player.isPlaying) {
+          player.pause()
+        }
+      } catch (_: Exception) {}
+
+      try {
+        player.reset()
+      } catch (_: Exception) {}
+
+      try {
+        player.release()
+      } catch (_: Exception) {}
+    }
 
     try {
       tts?.stop()

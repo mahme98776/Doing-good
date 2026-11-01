@@ -84,6 +84,7 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
   val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
   val isAiThinking by viewModel.isAiThinking.collectAsStateWithLifecycle()
   val isAiVoiceEnabled by viewModel.isAiVoiceEnabled.collectAsStateWithLifecycle()
+  val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
 
   val isAutoTafseerAudioEnabled by viewModel.isAutoTafseerAudioEnabled.collectAsStateWithLifecycle()
   val playingTafseerAyah by viewModel.playingTafseerAyah.collectAsStateWithLifecycle()
@@ -209,16 +210,18 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
               )
             }
 
-            // Voice Assistant Button
-            IconButton(
-              onClick = { isVoiceAssistantOpen = true },
-              modifier = Modifier.testTag("voice_assistant_top_button")
-            ) {
-              Icon(
-                imageVector = Icons.Default.Mic,
-                contentDescription = "المساعد الصوتي الذكي",
-                tint = IslamicGold
-              )
+            // Voice Assistant Button (يظهر فقط عند توفر الإنترنت ويختفي عند انقطاعه)
+            if (isOnline) {
+              IconButton(
+                onClick = { isVoiceAssistantOpen = true },
+                modifier = Modifier.testTag("voice_assistant_top_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Mic,
+                  contentDescription = "المساعد الصوتي الذكي",
+                  tint = IslamicGold
+                )
+              }
             }
           },
           colors = TopAppBarDefaults.topAppBarColors(
@@ -275,29 +278,31 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
         }
       },
       floatingActionButton = {
-        FloatingActionButton(
-          onClick = { isVoiceAssistantOpen = true },
-          containerColor = IslamicGreen,
-          contentColor = IslamicGold,
-          shape = CircleShape,
-          modifier = Modifier.testTag("voice_assistant_fab")
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+        if (isOnline) {
+          FloatingActionButton(
+            onClick = { isVoiceAssistantOpen = true },
+            containerColor = IslamicGreen,
+            contentColor = IslamicGold,
+            shape = CircleShape,
+            modifier = Modifier.testTag("voice_assistant_fab")
           ) {
-            Icon(
-              imageVector = Icons.Default.Mic,
-              contentDescription = "المساعد الصوتي الذكي",
-              tint = IslamicGold
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = "المساعد الذكي",
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              color = Color.White
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = "المساعد الصوتي الذكي",
+                tint = IslamicGold
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "المساعد الذكي",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+              )
+            }
           }
         }
       }
@@ -353,7 +358,10 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
               qiblaState = qiblaState,
               userLocation = userLocation,
               onRefreshLocation = { viewModel.refreshLocation() },
-              onSelectCity = { city -> viewModel.selectPredefinedCity(city) }
+              onSelectCity = { city -> viewModel.selectPredefinedCity(city) },
+              onStartCompass = { viewModel.startQiblaCompass() },
+              onStopCompass = { viewModel.stopQiblaCompass() },
+              onManualHeadingChange = { angle -> viewModel.setManualQiblaAzimuth(angle) }
             )
           }
 
@@ -392,23 +400,25 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
     }
   }
 
-  // Voice Assistant Dialog
-  VoiceAssistantDialog(
-    isOpen = isVoiceAssistantOpen,
-    aiMessages = aiMessages,
-    isThinking = isAiThinking,
-    isTtsSpeaking = false,
-    isVoiceEnabled = isAiVoiceEnabled,
-    onDismiss = { isVoiceAssistantOpen = false },
-    onSendMessage = { q ->
-      viewModel.handleVoiceCommand(q) { tabIdx ->
-        // Tab handled inside viewModel
-      }
-    },
-    onStopTts = { viewModel.stopTts() },
-    onSpeakText = { t -> viewModel.speakText(t) },
-    onToggleVoice = { viewModel.toggleAiVoice() }
-  )
+  // Voice Assistant Dialog (يظهر فقط عند توفر الإنترنت ويختفي تماماً بدونه)
+  if (isOnline) {
+    VoiceAssistantDialog(
+      isOpen = isVoiceAssistantOpen,
+      aiMessages = aiMessages,
+      isThinking = isAiThinking,
+      isTtsSpeaking = false,
+      isVoiceEnabled = isAiVoiceEnabled,
+      onDismiss = { isVoiceAssistantOpen = false },
+      onSendMessage = { q ->
+        viewModel.handleVoiceCommand(q) { tabIdx ->
+          // Tab handled inside viewModel
+        }
+      },
+      onStopTts = { viewModel.stopTts() },
+      onSpeakText = { t -> viewModel.speakText(t) },
+      onToggleVoice = { viewModel.toggleAiVoice() }
+    )
+  }
 
 
   // Unified Settings Dialog (مكان الإعدادات الشاملة المجمعة)

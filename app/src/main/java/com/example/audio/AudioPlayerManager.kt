@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
 import com.example.R
 import com.example.model.Surah
 import kotlinx.coroutines.CoroutineScope
@@ -15,19 +16,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 data class Reciter(
   val id: String,
   val nameArabic: String,
-  val subfolder: String
+  val subfolder: String,
+  val quranComSlug: String = "Alafasy"
 )
 
 val availableReciters = listOf(
-  Reciter("alafasy", "مشاري راشد العفاسي", "Alafasy_128kbps"),
-  Reciter("abdulbasit", "عبد الباسط عبد الصمد (مرتل)", "Abdul_Basit_Murattal_192kbps"),
-  Reciter("minshawy", "محمد صديق المنشاوي (مرتل)", "Minshawy_Murattal_128kbps"),
-  Reciter("husary", "محمود خليل الحصري", "Husary_128kbps"),
-  Reciter("sudais", "عبد الرحمن السديس", "Abdurrahmaan_As-Sudais_192kbps")
+  Reciter("alafasy", "مشاري راشد العفاسي", "Alafasy_128kbps", "Alafasy"),
+  Reciter("abdulbasit", "عبد الباسط عبد الصمد (مرتل)", "Abdul_Basit_Murattal_192kbps", "AbdulBaset/Murattal"),
+  Reciter("minshawy", "محمد صديق المنشاوي (مرتل)", "Minshawy_Murattal_128kbps", "Minshawi/Murattal"),
+  Reciter("husary", "محمود خليل الحصري", "Husary_128kbps", "Husary"),
+  Reciter("sudais", "عبد الرحمن السديس", "Abdurrahmaan_As-Sudais_192kbps", "Sudais")
 )
 
 enum class PlaybackMode(val title: String) {
@@ -84,22 +87,33 @@ class AudioPlayerManager(private val context: Context) {
       errorMessage = null
     )
 
-    val sStr = String.format("%03d", surah.number)
-    val aStr = String.format("%03d", ayahNumber)
+    // MUST use Locale.US to ensure ASCII digits (001001.mp3) instead of Arabic-Indic numerals (٠٠١٠٠١.mp3)
+    val sStr = String.format(Locale.US, "%03d", surah.number)
+    val aStr = String.format(Locale.US, "%03d", ayahNumber)
     val reciterFolder = _state.value.selectedReciter.subfolder
+    val reciterSlug = _state.value.selectedReciter.quranComSlug
 
-    val primaryUrl = "https://everyayah.com/data/$reciterFolder/$sStr$aStr.mp3"
-    val fallbackUrl = "https://everyayah.com/data/Alafasy_128kbps/$sStr$aStr.mp3"
+    val candidateUrls = listOf(
+      "https://everyayah.com/data/$reciterFolder/$sStr$aStr.mp3",
+      "https://verses.quran.com/$reciterSlug/mp3/$sStr$aStr.mp3",
+      "https://everyayah.com/data/Alafasy_128kbps/$sStr$aStr.mp3"
+    )
 
-    startPlaybackWithFallback(primaryUrl, fallbackUrl, surah, ayahNumber)
+    startPlaybackWithUrls(candidateUrls, 0, surah, ayahNumber)
   }
 
-  private fun startPlaybackWithFallback(
-    primaryUrl: String,
-    fallbackUrl: String,
+  private fun startPlaybackWithUrls(
+    urls: List<String>,
+    index: Int,
     surah: Surah,
     ayahNumber: Int
   ) {
+    if (index >= urls.size) {
+      fallbackOfflineAyah(surah, ayahNumber)
+      return
+    }
+
+    val targetUrl = urls[index]
     val player = MediaPlayer().apply {
       setAudioAttributes(
         AudioAttributes.Builder()
@@ -110,34 +124,66 @@ class AudioPlayerManager(private val context: Context) {
     }
 
     try {
-      player.setDataSource(primaryUrl)
+      val headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android; QuranApp)")
+      player.setDataSource(context, Uri.parse(targetUrl), headers)
+
       player.setOnPreparedListener { mp ->
+        if (mediaPlayer !== player) {
+          try {
+            mp.setOnPreparedListener(null)
+            mp.setOnCompletionListener(null)
+            mp.setOnErrorListener(null)
+            mp.reset()
+            mp.release()
+          } catch (_: Exception) {}
+          return@setOnPreparedListener
+        }
         _state.value = _state.value.copy(
           isPlaying = true,
           isBuffering = false,
-          durationMs = mp.duration
+          durationMs = mp.duration,
+          errorMessage = null
         )
-        mp.start()
-        startProgressTracking()
+        try {
+          mp.start()
+          startProgressTracking()
+        } catch (_: Exception) {}
       }
 
       player.setOnCompletionListener {
-        onAyahCompleted(surah, ayahNumber)
+        if (mediaPlayer === player) {
+          onAyahCompleted(surah, ayahNumber)
+        }
       }
 
-      player.setOnErrorListener { _, _, _ ->
-        if (primaryUrl != fallbackUrl) {
-          startPlaybackWithFallback(fallbackUrl, fallbackUrl, surah, ayahNumber)
-        } else {
-          fallbackOfflineAyah(surah, ayahNumber)
+      player.setOnErrorListener { mp, _, _ ->
+        try {
+          mp.setOnPreparedListener(null)
+          mp.setOnCompletionListener(null)
+          mp.setOnErrorListener(null)
+          mp.reset()
+          mp.release()
+        } catch (_: Exception) {}
+        if (mediaPlayer === player) {
+          startPlaybackWithUrls(urls, index + 1, surah, ayahNumber)
         }
         true
       }
 
-      player.prepareAsync()
       mediaPlayer = player
+      player.prepareAsync()
     } catch (_: Exception) {
-      fallbackOfflineAyah(surah, ayahNumber)
+      try {
+        player.setOnPreparedListener(null)
+        player.setOnCompletionListener(null)
+        player.setOnErrorListener(null)
+        player.reset()
+        player.release()
+      } catch (_: Exception) {}
+      if (mediaPlayer === player) {
+        mediaPlayer = null
+      }
+      startPlaybackWithUrls(urls, index + 1, surah, ayahNumber)
     }
   }
 
@@ -149,11 +195,16 @@ class AudioPlayerManager(private val context: Context) {
         _state.value = _state.value.copy(
           isPlaying = true,
           isBuffering = false,
-          durationMs = player.duration
+          durationMs = player.duration,
+          errorMessage = null
         )
+        player.setOnCompletionListener {
+          if (mediaPlayer === player) {
+            onAyahCompleted(surah, ayahNumber)
+          }
+        }
         player.start()
         startProgressTracking()
-        player.setOnCompletionListener { onAyahCompleted(surah, ayahNumber) }
         return
       } catch (_: Exception) {}
     }
@@ -161,7 +212,7 @@ class AudioPlayerManager(private val context: Context) {
     _state.value = _state.value.copy(
       isPlaying = false,
       isBuffering = false,
-      errorMessage = "تعذر تشغيل تلاوة الآية رقم $ayahNumber"
+      errorMessage = "تعذر تشغيل تلاوة الآية رقم $ayahNumber، يُرجى التأكد من الاتصال بالإنترنت."
     )
   }
 
@@ -198,15 +249,21 @@ class AudioPlayerManager(private val context: Context) {
       return
     }
 
-    if (player.isPlaying) {
-      player.pause()
-      _state.value = _state.value.copy(isPlaying = false)
-      stopProgressTracking()
-    } else {
-      ensureAudibleVolume()
-      player.start()
-      _state.value = _state.value.copy(isPlaying = true)
-      startProgressTracking()
+    try {
+      if (player.isPlaying) {
+        player.pause()
+        _state.value = _state.value.copy(isPlaying = false)
+        stopProgressTracking()
+      } else {
+        ensureAudibleVolume()
+        player.start()
+        _state.value = _state.value.copy(isPlaying = true)
+        startProgressTracking()
+      }
+    } catch (_: Exception) {
+      if (currentSurah != null) {
+        playAyah(currentSurah, _state.value.currentAyahNumber)
+      }
     }
   }
 
@@ -226,12 +283,29 @@ class AudioPlayerManager(private val context: Context) {
 
   fun stopAudio() {
     stopProgressTracking()
-    try {
-      mediaPlayer?.stop()
-      mediaPlayer?.reset()
-      mediaPlayer?.release()
-    } catch (_: Exception) {}
+    val player = mediaPlayer
     mediaPlayer = null
+    if (player != null) {
+      try {
+        player.setOnPreparedListener(null)
+        player.setOnCompletionListener(null)
+        player.setOnErrorListener(null)
+      } catch (_: Exception) {}
+
+      try {
+        if (player.isPlaying) {
+          player.pause()
+        }
+      } catch (_: Exception) {}
+
+      try {
+        player.reset()
+      } catch (_: Exception) {}
+
+      try {
+        player.release()
+      } catch (_: Exception) {}
+    }
     _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
   }
 
@@ -255,11 +329,11 @@ class AudioPlayerManager(private val context: Context) {
 
   private fun ensureAudibleVolume() {
     try {
-      val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
       val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
       val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-      if (current < (max * 0.4)) {
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.7).toInt(), 0)
+      if (current < (max * 0.3)) {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (max * 0.6).toInt(), 0)
       }
     } catch (_: Exception) {}
   }

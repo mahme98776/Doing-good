@@ -71,6 +71,10 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
   val ttsManager = IslamicTtsManager(application)
   val qiblaCompassManager = QiblaCompassManager(application)
 
+  val networkMonitor = com.example.util.NetworkMonitor(application)
+  private val _isOnline = MutableStateFlow(networkMonitor.isCurrentlyOnline())
+  val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
+
   private val _selectedTab = MutableStateFlow(AppTab.QURAN)
   val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
 
@@ -394,9 +398,14 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       }
     }
     viewModelScope.launch {
+      networkMonitor.isOnline.collect { online ->
+        _isOnline.value = online
+      }
+    }
+    viewModelScope.launch {
       locationService.requestCurrentCoordinates { loc ->
         _userLocation.value = loc
-        qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude)
+        qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude, loc.bearing)
         recalculatePrayers()
         schedulePrayerWorks()
       }
@@ -536,11 +545,23 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       locationService.requestCurrentCoordinates { loc ->
         _userLocation.value = loc
-        qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude)
+        qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude, loc.bearing)
         recalculatePrayers()
         schedulePrayerWorks()
       }
     }
+  }
+
+  fun startQiblaCompass() {
+    qiblaCompassManager.start()
+  }
+
+  fun stopQiblaCompass() {
+    qiblaCompassManager.stop()
+  }
+
+  fun setManualQiblaAzimuth(angle: Float) {
+    qiblaCompassManager.setManualAzimuth(angle)
   }
 
   fun selectPredefinedCity(city: com.example.location.PredefinedCity) {
