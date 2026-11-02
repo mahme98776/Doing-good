@@ -16,7 +16,7 @@ on:
       release_title:
         description: 'عنوان الإصدار (Release Title)'
         required: false
-        default: 'إصدار تطبيق القرآن الكريم والقبلة'
+        default: 'إصدار تطبيق القرآن الكريم والقبلة ومواقيت الصلاة'
       create_release:
         description: 'إنشاء صفحة إصدار في GitHub Release مع إرفاق الـ APK'
         required: true
@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -33,7 +34,7 @@ jobs:
     env:
       STORE_PASSWORD: android
       KEY_PASSWORD: android
-      JAVA_TOOL_OPTIONS: -Djava.awt.headless=true
+      JAVA_TOOL_OPTIONS: "-Djava.awt.headless=true"
       ACTIONS_RUNNER_FORCE_NODE24: "true"
 
     steps:
@@ -43,10 +44,11 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -63,7 +65,10 @@ jobs:
           if [ ! -s .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
-          echo "Environment file ready"
+          if [ ! -s .env ]; then
+            echo "GEMINI_API_KEY=MY_GEMINI_API_KEY" > .env
+          fi
+          echo "Environment file ready."
 
       - name: Configure Keystores for Signing
         run: |
@@ -81,6 +86,8 @@ jobs:
           cp -f "$WORKSPACE_DIR/debug.keystore" app/debug.keystore 2>/dev/null || true
           cp -f "$WORKSPACE_DIR/my-upload-key.jks" app/my-upload-key.jks 2>/dev/null || true
           echo "KEYSTORE_PATH=$WORKSPACE_DIR/my-upload-key.jks" >> $GITHUB_ENV
+          echo "STORE_PASSWORD=android" >> $GITHUB_ENV
+          echo "KEY_PASSWORD=android" >> $GITHUB_ENV
 
       - name: Ensure Gradlew Executable
         run: |
@@ -168,23 +175,21 @@ jobs:
           body: |
             ## 📖 تطبيق القرآن الكريم والقبلة ومواقيت الصلاة والأذان الشرعي (${{ steps.release_info.outputs.tag_name }})
             
-            الحمد لله والصلاة والسلام على رسول الله، تم إصدار هذه النسخة من التطبيق الإسلامي الشامل.
+            الحمد لله والصلاة والسلام على رسول الله، تم إصدار هذه النسخة المباركة من التطبيق.
 
-            ### ✨ المميزات الرئيسية والمحتوى المبارك:
-            - **المصحف الشريف بالرسم العثماني:** 114 سورة كاملة مع فهرس وترتيب المصحف الشريف.
-            - **تلوين أحكام التجويد تلقائياً:** المد (أحمر)، الغنة والإخفاء (أخضر)، القلقلة (أزرق)، الحروف الصامتة (رمادي).
-            - **نظام تخصيص الألوان الموحد (RGB):** 3 مساطر للأحمر والأخضر والأزرق مع عداد رقمي، وتوحيد لون الخلفية ولون الخط في كامل التطبيق.
-            - **حصن المسلم كاملاً:** أذكار الصباح، المساء، بعد الصلاة، أذكار النوم والاستيقاظ، وأدعية الرقية الشرعية.
-            - **الأحاديث النبوية الصحيحة والسنن اليومية:** باقة مباركة من صحيح السنة وهدي النبي ﷺ.
-            - **قصص الأنبياء وسير الصحابة الكرام:** مواقف ملهمة وعبر إيمانية خالدة.
-            - **مواقيت الصلاة الفلكية الدقيقة:** حساب دقيق بحسب الموقع ونظام إشعارات وتنبيهات بالأذان (WorkManager).
-            - **بوصلة القبلة الذكية والمساعد الإسلامي الصوتي.**
+            ### ✨ جديد هذه النسخة:
+            - **تحديد الموقع بدقة عبر Google Play Services Location:** حساب مواقيت الصلاة الفلكية الدقيقة بالثواني بحسب إحداثياتك الحالية بدقة تامة.
+            - **قاعدة بيانات Room للأذكار المتجددة كلياً:** أذكار نبوية وقرآنية صحيحة تظهر لأول مرة في التطبيق ولم يسبق ظهورها مع منع التكرار نهائياً وتتبع تاريخ الظهور.
+            - **المصحف الشريف كاملاً (114 سورة):** مع تلوين أحكام التجويد تلقائياً (المد، الغنة، القلقلة، الحروف الصامتة).
+            - **تخصيص كامل للألوان الموحدة (RGB):** للمظهر والخط والخلفية مع حفظ الإعدادات.
+            - **نظام الأذان الشرعي وإشعارات الصلاة:** يعمل في الخلفية حتى مع إغلاق التطبيق عبر WorkManager.
+            - **المساعد الصوتي الذكي وبوصلة القبلة.**
 
             ---
             ### 📥 ملفات التثبيت المرفقة:
-            - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.apk`: نسخة الـ Release النهائية الجاهزة للتثبيت المباشر على الهاتف.
-            - `Quran-App-Debug-${{ steps.release_info.outputs.tag_name }}.apk`: نسخة الـ Debug للاختبار والتطوير.
-            - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.aab`: حزمة التطبيق المخصصة لمتجر Google Play.
+            - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.apk`: نسخة التثبيت المباشر على الهاتف (Release موثقة).
+            - `Quran-App-Debug-${{ steps.release_info.outputs.tag_name }}.apk`: نسخة الاختبار للمطورين (Debug).
+            - `Quran-App-Release-${{ steps.release_info.outputs.tag_name }}.aab`: حزمة المتجر لـ Google Play.
 
             ---
             **حفظ جميع حقوق النشر لمحمد سليمة - المكان: فكرية.**

@@ -137,7 +137,8 @@ fun PrayerTimesScreen(
                     text = userLocation.cityName,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Surface(
@@ -145,49 +146,75 @@ fun PrayerTimesScreen(
                     color = if (userLocation.isDetected) IslamicGreen.copy(alpha = 0.15f) else IslamicGold.copy(alpha = 0.2f)
                   ) {
                     Text(
-                      text = if (userLocation.isDetected) "GPS" else "يدوي",
+                      text = if (userLocation.isDetected) "GPS" else "تحديد يدوي",
                       fontSize = 10.sp,
                       fontWeight = FontWeight.Bold,
                       color = if (userLocation.isDetected) IslamicGreen else IslamicGold,
+                      maxLines = 1,
+                      softWrap = false,
                       modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                   }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                  text = "${selectedMethod.displayName} • ${prayerTimes.timezoneLabel}",
-                  fontSize = 11.sp,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.clickable { showMethodDialog = true }
+                ) {
+                  Text(
+                    text = "${selectedMethod.displayName} • ${prayerTimes.timezoneLabel}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                  )
+                  Spacer(modifier = Modifier.width(2.dp))
+                  Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = "تغيير طريقة الحساب الفلكي",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                  )
+                }
               }
             }
 
-            Row {
-              // Fine-tuning offsets button
-              IconButton(onClick = { showOffsetsDialog = true }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              // زر اختيار وتغيير المدينة
+              FilledTonalButton(
+                onClick = { showCityDialog = true },
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                  containerColor = IslamicGreen.copy(alpha = 0.1f),
+                  contentColor = IslamicGreen
+                ),
+                modifier = Modifier.height(34.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.LocationCity,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("المدينة", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+
+              Spacer(modifier = Modifier.width(4.dp))
+
+              // زر تعديل دقائق الصلاة
+              IconButton(
+                onClick = { showOffsetsDialog = true },
+                modifier = Modifier.size(34.dp)
+              ) {
                 Icon(
                   imageVector = Icons.Default.Tune,
-                  contentDescription = "ضبط يدوي بالدقائق",
-                  tint = if (minuteOffsets.values.any { it != 0 }) IslamicGold else MaterialTheme.colorScheme.onSurfaceVariant
+                  contentDescription = "تعديل دقائق الصلاة",
+                  tint = if (minuteOffsets.values.any { it != 0 }) IslamicGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(18.dp)
                 )
               }
-              // City Chooser button
-              IconButton(onClick = { showCityDialog = true }) {
-                Icon(
-                  imageVector = Icons.Default.Apartment,
-                  contentDescription = "اختيار مدينة",
-                  tint = IslamicGreen
-                )
-              }
-              // Method dialog button
-              IconButton(onClick = { showMethodDialog = true }) {
-                Icon(
-                  imageVector = Icons.Default.Settings,
-                  contentDescription = "طريقة الحساب",
-                  tint = IslamicGold
-                )
-              }
-              // Refresh GPS Location button
+
+              // زر تحديث الموقع عبر الـ GPS
               IconButton(
                 onClick = {
                   locationPermissionLauncher.launch(
@@ -197,14 +224,73 @@ fun PrayerTimesScreen(
                     )
                   )
                 },
-                modifier = Modifier.testTag("refresh_location_btn")
+                modifier = Modifier
+                  .size(34.dp)
+                  .testTag("refresh_location_btn")
               ) {
                 Icon(
                   imageVector = Icons.Default.MyLocation,
                   contentDescription = "تحديث الموقع عبر GPS",
-                  tint = IslamicGreen
+                  tint = IslamicGreen,
+                  modifier = Modifier.size(20.dp)
                 )
               }
+            }
+          }
+        }
+      }
+    }
+
+    // تنبيه تفعيل وتحديث الموقع الفعلي عبر GPS إذا كان يدوياً
+    if (!userLocation.isDetected) {
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(14.dp),
+          colors = CardDefaults.cardColors(containerColor = IslamicGreen.copy(alpha = 0.08f)),
+          border = BorderStroke(1.dp, IslamicGreen.copy(alpha = 0.3f))
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(
+              modifier = Modifier.weight(1f),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Icon(
+                imageVector = Icons.Default.GpsFixed,
+                contentDescription = null,
+                tint = IslamicGreen,
+                modifier = Modifier.size(20.dp)
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = "للحصول على مواقيت الصلاة بدقة الثواني حسب موقعك الجغرافي الفعلي، حدد الموقع عبر GPS",
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                lineHeight = 16.sp
+              )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+              onClick = {
+                locationPermissionLauncher.launch(
+                  arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                  )
+                )
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = IslamicGreen),
+              shape = RoundedCornerShape(8.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+              modifier = Modifier.height(32.dp)
+            ) {
+              Text("تحديد GPS", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -355,7 +441,7 @@ fun PrayerTimesScreen(
       }
     }
 
-    // 3.5 WorkManager Prayer Notifications Card (نظام تنبيهات الأذان التلقائية بالـ WorkManager)
+    // 3.5 Prayer Notifications Card (بطاقة تنبيهات الأذان والصلوات الأنيقة)
     item {
       Card(
         modifier = Modifier.fillMaxWidth(),
@@ -364,85 +450,64 @@ fun PrayerTimesScreen(
           containerColor = if (isNotificationsEnabled) IslamicGreen.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
         ),
         border = BorderStroke(1.dp, if (isNotificationsEnabled) IslamicGreen.copy(alpha = 0.35f) else Color.LightGray.copy(alpha = 0.4f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
       ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
           Row(
-            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.weight(1f)
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-              Box(
-                modifier = Modifier
-                  .size(42.dp)
-                  .clip(CircleShape)
-                  .background(if (isNotificationsEnabled) IslamicGreen else Color.LightGray.copy(alpha = 0.5f)),
-                contentAlignment = Alignment.Center
-              ) {
-                Icon(
-                  imageVector = if (isNotificationsEnabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
-                  contentDescription = null,
-                  tint = Color.White,
-                  modifier = Modifier.size(22.dp)
-                )
-              }
-              Spacer(modifier = Modifier.width(12.dp))
-              Column {
-                Text(
-                  text = "تنبيهات وإشعارات الأذان (WorkManager)",
-                  fontSize = 15.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                  text = if (isNotificationsEnabled) "مجدولة بدقة لجميع الصلوات حسب موقعك الحالي" else "التنبيهات متوقفة حالياً",
-                  fontSize = 12.sp,
-                  color = if (isNotificationsEnabled) IslamicGreen else Color.Gray
-                )
-              }
-            }
-
-            Switch(
-              checked = isNotificationsEnabled,
-              onCheckedChange = { isChecked ->
-                if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                onToggleNotifications(isChecked)
-              },
-              colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = IslamicGreen
-              )
-            )
-          }
-
-          if (isNotificationsEnabled) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
+            Box(
+              modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (isNotificationsEnabled) IslamicGreen else Color.LightGray.copy(alpha = 0.45f)),
+              contentAlignment = Alignment.Center
             ) {
-              Text(
-                text = "تعمل في خلفية النظام حتى لو أغلقت التطبيق",
-                fontSize = 11.sp,
-                color = Color.DarkGray
+              Icon(
+                imageVector = if (isNotificationsEnabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
               )
-              OutlinedButton(
-                onClick = onTestNotification,
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = IslamicGreen),
-                modifier = Modifier.testTag("test_prayer_notification_btn")
-              ) {
-                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("إرسال إشعار تجريبي 🔔", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-              }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+              Text(
+                text = "تنبيهات الأذان والصلوات",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Text(
+                text = if (isNotificationsEnabled) "صوت الأذان وإشعار عند دخول وقت كل صلاة" else "التنبيهات متوقفة حالياً",
+                fontSize = 11.5.sp,
+                color = if (isNotificationsEnabled) IslamicGreen else Color.Gray,
+                maxLines = 1
+              )
             }
           }
+
+          Switch(
+            checked = isNotificationsEnabled,
+            onCheckedChange = { isChecked ->
+              if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              }
+              onToggleNotifications(isChecked)
+            },
+            colors = SwitchDefaults.colors(
+              checkedThumbColor = Color.White,
+              checkedTrackColor = IslamicGreen
+            ),
+            modifier = Modifier.testTag("prayer_notifications_switch")
+          )
         }
       }
     }

@@ -42,9 +42,11 @@ object GeminiApiClient {
 الأسلوب: لغة عربية وقورة وسلسة وبلهجة ميسرة مهذبة، واضحة ومباشرة ومناسبة للقراءة وللاستماع الصوتي."""
 
   private val SUPPORTED_MODELS = listOf(
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-3.8-flash"
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+    "gemini-1.5-flash",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash"
   )
 
   suspend fun generateReligiousResponse(userQuestion: String): String? = withContext(Dispatchers.IO) {
@@ -75,7 +77,7 @@ object GeminiApiClient {
             })
           })
           put("generationConfig", JSONObject().apply {
-            put("temperature", 0.2)
+            put("temperature", 0.0) // درجة حرارة صفرية لمنع التخيل أو التهلوس
             put("maxOutputTokens", 1200)
           })
         }

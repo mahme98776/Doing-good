@@ -138,24 +138,51 @@ class AdhanPlayerManager(private val context: Context) {
 
   private fun playLocalAdhan() {
     try {
-      val player = MediaPlayer.create(context, R.raw.adhan_makkah).apply {
+      val afd = context.resources.openRawResourceFd(R.raw.adhan_makkah)
+      val player = MediaPlayer().apply {
         setAudioAttributes(
           AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
         )
+        setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+        afd.close()
+        prepare()
       }
       player.setOnCompletionListener {
         if (mediaPlayer === player) {
           _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
         }
       }
+      player.setOnErrorListener { mp, _, _ ->
+        try {
+          mp.reset()
+          mp.release()
+        } catch (_: Exception) {}
+        if (mediaPlayer === player) {
+          _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+        }
+        true
+      }
       mediaPlayer = player
       player.start()
       _state.value = _state.value.copy(isBuffering = false, isPlaying = true)
     } catch (_: Exception) {
-      _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+      // Direct fallback using MediaPlayer.create without post-create setAudioAttributes
+      try {
+        val player = MediaPlayer.create(context, R.raw.adhan_makkah)
+        player?.setOnCompletionListener {
+          if (mediaPlayer === player) {
+            _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+          }
+        }
+        mediaPlayer = player
+        player?.start()
+        _state.value = _state.value.copy(isBuffering = false, isPlaying = true)
+      } catch (_: Exception) {
+        _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+      }
     }
   }
 

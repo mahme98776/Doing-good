@@ -78,7 +78,7 @@ object OpenRouterApiClient {
               put("content", userQuestion)
             })
           })
-          put("temperature", 0.3)
+          put("temperature", 0.0)
           put("max_tokens", 1000)
         }
 

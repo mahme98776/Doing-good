@@ -96,6 +96,9 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
   val themeColors by viewModel.themeColors.collectAsStateWithLifecycle()
   val khatmahCurrentJuz by viewModel.khatmahCurrentJuz.collectAsStateWithLifecycle()
   val isPrayerNotificationsEnabled by viewModel.isPrayerNotificationsEnabled.collectAsStateWithLifecycle()
+  val currentBrandNewZikr by viewModel.currentBrandNewZikr.collectAsStateWithLifecycle()
+  val seenAzkarCount by viewModel.seenAzkarCount.collectAsStateWithLifecycle(initialValue = 0)
+  val allSeenZikrs by viewModel.allSeenZikrsList.collectAsStateWithLifecycle(initialValue = emptyList())
 
   var isVoiceAssistantOpen by remember { mutableStateOf(false) }
   var isSettingsDialogOpen by remember { mutableStateOf(false) }
@@ -392,7 +395,14 @@ fun MainAppContent(viewModel: QuranViewModel = viewModel()) {
               roomSunan = roomSunan,
               onToggleHadithFavorite = { id, isFav -> viewModel.toggleHadithFavorite(id, isFav) },
               onToggleSunnahCompleted = { id, isComp -> viewModel.toggleSunnahCompleted(id, isComp) },
-              onToggleSunnahFavorite = { id, isFav -> viewModel.toggleSunnahFavorite(id, isFav) }
+              onToggleSunnahFavorite = { id, isFav -> viewModel.toggleSunnahFavorite(id, isFav) },
+              onResetAzkarCounts = { viewModel.resetAllAzkarCounts() },
+              brandNewZikr = currentBrandNewZikr,
+              seenAzkarCount = seenAzkarCount,
+              allSeenZikrs = allSeenZikrs,
+              onFetchNextBrandNewZikr = { viewModel.fetchNextBrandNewZikr() },
+              onDecrementBrandNewZikrCount = { id -> viewModel.decrementBrandNewZikrCount(id) },
+              onToggleZikrFavorite = { id, isFav -> viewModel.toggleZikrFavorite(id, isFav) }
             )
           }
         }

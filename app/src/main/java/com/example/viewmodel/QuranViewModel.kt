@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiMessage
 import com.example.ai.IslamicAiAssistant
+import com.example.ai.VoiceAssistantManager
+import com.example.ai.VoiceCommandAction
 import com.example.audio.AdhanPlayerManager
 import com.example.audio.AdhanPlayerState
 import com.example.audio.AudioPlayerManager
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+import com.example.data.local.ZikrEntity
 import com.example.ui.theme.ColorPaletteHelper
 import com.example.ui.theme.CustomThemeColors
 
@@ -54,13 +57,6 @@ enum class AppThemeMode(val title: String, val bgHex: Long, val cardHex: Long, v
   NIGHT("الوضع الليلي الهادئ", 0xFF181A1B, 0xFF242728, 0xFFE0E0E0),
   SEPIA("السيبيا العتيق المريح", 0xFFF4ECE1, 0xFFFAF4EB, 0xFF3E2723),
   CUSTOM("لون مخصص من الشريط", 0xFFFAF7EE, 0xFFFFFFFF, 0xFF1B2E1D)
-}
-
-sealed class VoiceCommandAction {
-  data class PlaySurah(val surah: Surah, val responseText: String) : VoiceCommandAction()
-  data class OpenSurah(val surah: Surah, val responseText: String) : VoiceCommandAction()
-  data class NavigateTab(val tabIndex: Int, val responseText: String) : VoiceCommandAction()
-  data class AskAssistant(val question: String) : VoiceCommandAction()
 }
 
 class QuranViewModel(application: Application) : AndroidViewModel(application) {
@@ -341,11 +337,11 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     _khatmahCurrentJuz.value = 1
   }
 
-  // Azkar & Tasbih
-  private val _azkarCategory = MutableStateFlow("أذكار الصباح")
+  // Azkar & Tasbih (تحديد ذكي تلقائي بحسب وقت اليوم: أذكار الصباح، المساء، بعد الصلاة، أو النوم)
+  private val _azkarCategory = MutableStateFlow(AzkarRepository.getRecommendedCategoryForTime())
   val azkarCategory: StateFlow<String> = _azkarCategory.asStateFlow()
 
-  private val _azkarList = MutableStateFlow(AzkarRepository.morningAzkar)
+  private val _azkarList = MutableStateFlow(AzkarRepository.getAzkarByCategory(_azkarCategory.value))
   val azkarList: StateFlow<List<Zikr>> = _azkarList.asStateFlow()
 
   private val _tasbihCount = MutableStateFlow(0)
@@ -353,6 +349,13 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _selectedTasbihPhrase = MutableStateFlow(AzkarRepository.tasbihItems[0])
   val selectedTasbihPhrase: StateFlow<String> = _selectedTasbihPhrase.asStateFlow()
+
+  // Fresh Room Azkar Engine (الأذكار المتجددة كلياً في قاعدة بيانات Room مع منع التكرار)
+  val seenAzkarCount: Flow<Int> = roomRepo.getSeenAzkarCount()
+  val allSeenZikrsList: Flow<List<ZikrEntity>> = roomRepo.getAllSeenZikrs()
+
+  private val _currentBrandNewZikr = MutableStateFlow<ZikrEntity?>(null)
+  val currentBrandNewZikr: StateFlow<ZikrEntity?> = _currentBrandNewZikr.asStateFlow()
 
   // AI Assistant Messages & Voice
   private val _aiMessages = MutableStateFlow<List<AiMessage>>(
@@ -376,6 +379,12 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       QuranRepository.ensureAllSurahsLoaded(getApplication())
       roomRepo.ensureInitialized()
+      val latest = roomRepo.getLatestSeenZikr()
+      if (latest != null) {
+        _currentBrandNewZikr.value = latest
+      } else {
+        _currentBrandNewZikr.value = roomRepo.getNextBrandNewZikr()
+      }
     }
     viewModelScope.launch {
       roomRepo.getAllFavorites().collect { list ->
@@ -546,6 +555,12 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
       locationService.requestCurrentCoordinates { loc ->
         _userLocation.value = loc
         qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude, loc.bearing)
+        // Automatically select accurate official calculation method based on GPS location
+        if (loc.latitude in 21.0..32.5 && loc.longitude in 24.5..37.0) {
+          _selectedCalculationMethod.value = CalculationMethod.EGYPTIAN
+        } else if (loc.latitude in 16.0..32.5 && loc.longitude in 34.5..55.7) {
+          _selectedCalculationMethod.value = CalculationMethod.UMM_AL_QURA
+        }
         recalculatePrayers()
         schedulePrayerWorks()
       }
@@ -568,6 +583,17 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     locationService.setManualCity(city) { loc ->
       _userLocation.value = loc
       qiblaCompassManager.setCoordinates(loc.latitude, loc.longitude)
+      // Automatically choose accurate official calculation method for the selected city
+      val cityName = loc.cityName
+      if (cityName.contains("مصر") || cityName.contains("القاهرة") || cityName.contains("الإسكندرية") ||
+        cityName.contains("الجيزة") || cityName.contains("طنطا") || cityName.contains("المنصورة") || cityName.contains("أسيوط")
+      ) {
+        _selectedCalculationMethod.value = CalculationMethod.EGYPTIAN
+      } else if (cityName.contains("مكة") || cityName.contains("المدينة") || cityName.contains("الرياض") ||
+        cityName.contains("جدة") || cityName.contains("السعودية")
+      ) {
+        _selectedCalculationMethod.value = CalculationMethod.UMM_AL_QURA
+      }
       recalculatePrayers()
       schedulePrayerWorks()
     }
@@ -637,14 +663,11 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
 
   fun selectAzkarCategory(cat: String) {
     _azkarCategory.value = cat
-    _azkarList.value = when (cat) {
-      "أذكار الصباح" -> AzkarRepository.morningAzkar
-      "أذكار المساء" -> AzkarRepository.eveningAzkar
-      "أذكار بعد الصلاة" -> AzkarRepository.afterPrayerAzkar
-      "أذكار النوم" -> AzkarRepository.sleepAzkar
-      "الرقية والأدعية" -> AzkarRepository.ruqyahAndSupplications
-      else -> AzkarRepository.morningAzkar
-    }
+    _azkarList.value = AzkarRepository.getAzkarByCategory(cat)
+  }
+
+  fun resetAllAzkarCounts() {
+    _azkarList.value = AzkarRepository.getAzkarByCategory(_azkarCategory.value)
   }
 
   fun incrementZikrCount(zikrId: Int) {
@@ -661,13 +684,43 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
     _tasbihCount.value = 0
   }
 
+  // Fresh Non-Repeating Azkar Methods
+  fun fetchNextBrandNewZikr() {
+    viewModelScope.launch {
+      val fresh = roomRepo.getNextBrandNewZikr()
+      _currentBrandNewZikr.value = fresh
+    }
+  }
+
+  fun decrementBrandNewZikrCount(id: Int) {
+    val current = _currentBrandNewZikr.value ?: return
+    if (current.id == id && current.remainingCount > 0) {
+      val updated = current.copy(remainingCount = current.remainingCount - 1)
+      _currentBrandNewZikr.value = updated
+      viewModelScope.launch {
+        roomRepo.updateZikrCount(id, updated.remainingCount)
+      }
+    }
+  }
+
+  fun toggleZikrFavorite(id: Int, isFav: Boolean) {
+    val current = _currentBrandNewZikr.value
+    if (current?.id == id) {
+      _currentBrandNewZikr.value = current.copy(isFavorite = isFav)
+    }
+    viewModelScope.launch {
+      roomRepo.setZikrFavorite(id, isFav)
+    }
+  }
+
+
   fun setTasbihPhrase(phrase: String) {
     _selectedTasbihPhrase.value = phrase
   }
 
   fun handleVoiceCommand(rawText: String, onNavigate: (Int) -> Unit) {
     val clean = rawText.trim()
-    val action = parseVoiceCommand(clean)
+    val action = VoiceAssistantManager.processVoiceInput(clean)
     when (action) {
       is VoiceCommandAction.PlaySurah -> {
         openSurah(action.surah)
@@ -675,7 +728,11 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
         ttsManager.speak(action.responseText)
       }
       is VoiceCommandAction.OpenSurah -> {
-        openSurah(action.surah)
+        if (action.ayahNumber != null) {
+          openSurahAtAyah(action.surah.number, action.ayahNumber)
+        } else {
+          openSurah(action.surah)
+        }
         ttsManager.speak(action.responseText)
       }
       is VoiceCommandAction.NavigateTab -> {
@@ -683,35 +740,15 @@ class QuranViewModel(application: Application) : AndroidViewModel(application) {
         onNavigate(action.tabIndex)
         ttsManager.speak(action.responseText)
       }
+      is VoiceCommandAction.StopAudio -> {
+        audioPlayerManager.stopAudio()
+        adhanPlayerManager.stopAdhan()
+        ttsManager.speak(action.responseText)
+      }
       is VoiceCommandAction.AskAssistant -> {
         askIslamicAssistant(action.question)
       }
     }
-  }
-
-  private fun parseVoiceCommand(text: String): VoiceCommandAction {
-    val t = text.lowercase()
-    for (surah in QuranRepository.surahsList) {
-      if (t.contains(surah.nameArabic) || t.contains(surah.nameEnglish.lowercase())) {
-        return if (t.contains("شغل") || t.contains("اسمع") || t.contains("اقرأ") || t.contains("تلاوة")) {
-          VoiceCommandAction.PlaySurah(surah, "جاري تشغيل سورة ${surah.nameArabic}")
-        } else {
-          VoiceCommandAction.OpenSurah(surah, "تم فتح سورة ${surah.nameArabic}")
-        }
-      }
-    }
-
-    if (t.contains("مواقيت") || t.contains("صلاة") || t.contains("أذان") || t.contains("اذان")) {
-      return VoiceCommandAction.NavigateTab(1, "تم الانتقال إلى مواقيت الصلاة والأذان")
-    }
-    if (t.contains("قبلة") || t.contains("قبله") || t.contains("كعبة") || t.contains("بوصلة")) {
-      return VoiceCommandAction.NavigateTab(2, "تم فتح بوصلة القبلة المشرفة")
-    }
-    if (t.contains("أذكار") || t.contains("اذكار") || t.contains("تسبيح") || t.contains("سبحة")) {
-      return VoiceCommandAction.NavigateTab(4, "تم فتح حصن المسلم والسبحة الإلكترونية")
-    }
-
-    return VoiceCommandAction.AskAssistant(text)
   }
 
   fun toggleAiVoice() {

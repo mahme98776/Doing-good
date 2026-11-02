@@ -75,8 +75,8 @@ object QuranDataInitializer {
       }
     }
 
-    // 3. Initialize Prophetic Hadiths in Room
-    if (dao.getHadithsCount() == 0) {
+    // 3. Initialize Prophetic Hadiths in Room (تجديد وزيادة الأحاديث النبوية)
+    if (dao.getHadithsCount() < com.example.data.IslamicContentRepository.hadithsList.size) {
       val hadithEntities = com.example.data.IslamicContentRepository.hadithsList.map { h ->
         HadithEntity(
           id = h.id,
@@ -91,8 +91,8 @@ object QuranDataInitializer {
       dao.insertHadiths(hadithEntities)
     }
 
-    // 4. Initialize Daily Sunan in Room
-    if (dao.getSunanCount() == 0) {
+    // 4. Initialize Daily Sunan in Room (تجديد وزيادة السنن النبوية)
+    if (dao.getSunanCount() < com.example.data.IslamicContentRepository.sunanList.size) {
       val sunanEntities = com.example.data.IslamicContentRepository.sunanList.map { s ->
         SunnahEntity(
           id = s.id,
@@ -106,5 +106,9 @@ object QuranDataInitializer {
       }
       dao.insertSunan(sunanEntities)
     }
+
+    // 5. Initialize Fresh Authentic Azkar Vault in Room (تغذية خزانة الأذكار المتجددة كلياً)
+    FreshAzkarEngine.ensureAzkarSeeded(dao)
   }
 }
+

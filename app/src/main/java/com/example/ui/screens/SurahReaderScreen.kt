@@ -112,13 +112,14 @@ fun SurahReaderScreen(
     }
   }
 
-  // Scroll to target Ayah if opened from search
-  LaunchedEffect(targetAyah, verses) {
-    if (targetAyah != null && verses.isNotEmpty()) {
+  // Scroll to target Ayah if opened from search or Juz/Hizb navigation
+  LaunchedEffect(targetAyah, verses, isLoading) {
+    if (targetAyah != null && verses.isNotEmpty() && !isLoading) {
       val targetIndex = verses.indexOfFirst { it.numberInSurah == targetAyah }
       if (targetIndex >= 0) {
-        // +1 to account for the decorative header card at index 0
-        listState.animateScrollToItem(targetIndex + 1)
+        // Yield for layout pass so LazyColumn receives and attaches items before scrolling
+        delay(60L)
+        listState.scrollToItem(targetIndex + 1)
       }
     }
   }

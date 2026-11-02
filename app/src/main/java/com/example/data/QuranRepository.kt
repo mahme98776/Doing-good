@@ -148,12 +148,49 @@ object QuranRepository {
   private var isFullDataLoaded = false
 
   fun normalizeArabic(text: String): String {
-    var t = text.replace(Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\uFE70-\\uFEFC\\uFEFF]"), "")
+    // 1. Convert Arabic-Indic numerals to standard western digits (٠-٩ -> 0-9)
+    val sb = java.lang.StringBuilder()
+    for (ch in text) {
+      when (ch) {
+        '٠' -> sb.append('0')
+        '١' -> sb.append('1')
+        '٢' -> sb.append('2')
+        '٣' -> sb.append('3')
+        '٤' -> sb.append('4')
+        '٥' -> sb.append('5')
+        '٦' -> sb.append('6')
+        '٧' -> sb.append('7')
+        '٨' -> sb.append('8')
+        '٩' -> sb.append('9')
+        else -> sb.append(ch)
+      }
+    }
+    var t = sb.toString()
+
+    // 2. Remove all tashkeel, tanween, sukun, dagger alif, waslah, and Quranic recitation marks
+    t = t.replace(Regex("[\\u0610-\\u061A\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u08E3-\\u08FF\\uFE70-\\uFEFC\\uFEFF]"), "")
+
+    // 3. Normalize all Alef forms (أ, إ, آ, ٱ) -> ا
     t = t.replace(Regex("[أإآٱ]"), "ا")
+
+    // 4. Normalize Taa Marbuta and Haa: ة -> ه
     t = t.replace("ة", "ه")
+
+    // 5. Normalize Alif Maqsura and Yaa: ى -> ي
     t = t.replace("ى", "ي")
-    t = t.replace("ـ", "")
-    return t.trim()
+
+    // 6. Normalize common hamza forms
+    t = t.replace("ـ", "") // Tatweel
+
+    // 7. Strip extra whitespace
+    return t.trim().replace(Regex("\\s+"), " ")
+  }
+
+  fun cleanSurahSearchQuery(query: String): String {
+    var q = normalizeArabic(query)
+    // Remove prefixes like "سوره ", "سورة ", "رقم "
+    q = q.replace(Regex("^(سوره|سورة|رقم)\\s*"), "").trim()
+    return q
   }
 
   suspend fun ensureAllSurahsLoaded(context: Context) = withContext(Dispatchers.IO) {
@@ -210,25 +247,96 @@ object QuranRepository {
     }
   }
 
-  fun searchAyahs(query: String, maxResults: Int = 100): List<AyahSearchResult> {
-    val cleanQuery = normalizeArabic(query)
-    if (cleanQuery.isBlank() || cleanQuery.length < 2) return emptyList()
+  /**
+   * Weighted Search Algorithm:
+   * Prioritizes exact matches for Surah names (Weight: 1000 - 700),
+   * then Verse content (Weight: 600 - 320),
+   * and finally Verse / Surah numbers (Weight: 100 - 80).
+   */
+  fun searchSurahsWeighted(query: String): List<Surah> {
+    val clean = normalizeArabic(query)
+    val surahQ = cleanSurahSearchQuery(query)
+    if (clean.isBlank()) return surahsList
 
-    val results = mutableListOf<AyahSearchResult>()
-    for (item in indexedAyahsList) {
-      if (item.normalizedText.contains(cleanQuery)) {
-        results.add(
-          AyahSearchResult(
-            surahNumber = item.surahNumber,
-            surahNameArabic = item.surahNameArabic,
-            ayahNumber = item.ayahNumber,
-            ayahText = item.ayahText
+    val numQuery = clean.toIntOrNull() ?: surahQ.toIntOrNull()
+
+    return surahsList.mapNotNull { s ->
+      val norm = normalizeArabic(s.nameArabic)
+      val weight = when {
+        // Priority 1: Exact Surah name match
+        norm == surahQ || norm == clean -> 1000
+        norm.startsWith(surahQ) || norm.startsWith(clean) -> 900
+        norm.contains(surahQ) || norm.contains(clean) -> 800
+        s.nameEnglish.contains(clean, ignoreCase = true) -> 700
+        // Priority 3: Surah number match
+        numQuery != null && s.number == numQuery -> 100
+        else -> 0
+      }
+      if (weight > 0) Pair(s, weight) else null
+    }.sortedByDescending { it.second }.map { it.first }
+  }
+
+  fun searchAyahsWeighted(query: String, maxResults: Int = 100): List<AyahSearchResult> {
+    val clean = normalizeArabic(query)
+    if (clean.isBlank()) return emptyList()
+
+    val numQuery = clean.toIntOrNull()
+    val words = clean.split(" ").filter { it.length >= 2 }
+
+    val scored = mutableListOf<Pair<AyahSearchResult, Int>>()
+
+    // Priority 2a: Ayat Al-Kursi special recognition
+    if (clean.contains("ايه الكرسي") || clean.contains("ايه كرسي")) {
+      val kursi = indexedAyahsList.find { it.surahNumber == 2 && it.ayahNumber == 255 }
+      if (kursi != null) {
+        scored.add(
+          Pair(
+            AyahSearchResult(kursi.surahNumber, kursi.surahNameArabic, kursi.ayahNumber, kursi.ayahText),
+            600
           )
         )
-        if (results.size >= maxResults) break
       }
     }
-    return results
+
+    for (item in indexedAyahsList) {
+      var weight = 0
+      // Priority 2: Verse content matches
+      if (item.normalizedText == clean) {
+        weight = 550 // Exact complete verse match
+      } else if (item.normalizedText.startsWith(clean)) {
+        weight = 500 // Verse starts with query
+      } else if (item.normalizedText.contains(clean)) {
+        weight = 420 // Exact substring in verse
+      } else if (words.size > 1 && words.all { item.normalizedText.contains(it) }) {
+        weight = 320 // All query words found in verse
+      } else if (numQuery != null && item.ayahNumber == numQuery && words.isEmpty()) {
+        // Priority 3: Verse number match
+        weight = 80
+      }
+
+      if (weight > 0) {
+        scored.add(
+          Pair(
+            AyahSearchResult(
+              surahNumber = item.surahNumber,
+              surahNameArabic = item.surahNameArabic,
+              ayahNumber = item.ayahNumber,
+              ayahText = item.ayahText
+            ),
+            weight
+          )
+        )
+      }
+    }
+
+    return scored
+      .sortedByDescending { it.second }
+      .take(maxResults)
+      .map { it.first }
+  }
+
+  fun searchAyahs(query: String, maxResults: Int = 100): List<AyahSearchResult> {
+    return searchAyahsWeighted(query, maxResults)
   }
 
   suspend fun getVersesForSurah(context: Context, surahNumber: Int): List<Ayah> = withContext(Dispatchers.IO) {

@@ -386,7 +386,7 @@ fun SettingsDialog(
                   Spacer(modifier = Modifier.width(8.dp))
                   Column {
                     Text(
-                      text = "تنبيهات مواقيت الصلاة (WorkManager)",
+                      text = "تنبيهات مواقيت الصلاة والأذان",
                       fontWeight = FontWeight.Bold,
                       fontSize = 14.sp
                     )

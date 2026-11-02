@@ -63,6 +63,27 @@ class QuranRoomRepository(private val context: Context) {
     dao.setSunnahFavorite(id, isFav)
   }
 
+  // Azkar Room Persistence & Non-Repeating Novelty Engine
+  fun getSeenAzkarCount(): Flow<Int> = dao.getSeenAzkarCountFlow()
+
+  fun getAllSeenZikrs(): Flow<List<ZikrEntity>> = dao.getAllSeenZikrs()
+
+  suspend fun getLatestSeenZikr(): ZikrEntity? = withContext(Dispatchers.IO) {
+    dao.getLatestSeenZikr()
+  }
+
+  suspend fun getNextBrandNewZikr(): ZikrEntity = withContext(Dispatchers.IO) {
+    FreshAzkarEngine.getOrFetchBrandNewZikr(dao)
+  }
+
+  suspend fun updateZikrCount(id: Int, count: Int) = withContext(Dispatchers.IO) {
+    dao.updateZikrCount(id, count)
+  }
+
+  suspend fun setZikrFavorite(id: Int, isFav: Boolean) = withContext(Dispatchers.IO) {
+    dao.setZikrFavorite(id, isFav)
+  }
+
   companion object {
     val JUZ_NAMES = listOf(
       "الجزء الأول: الم",

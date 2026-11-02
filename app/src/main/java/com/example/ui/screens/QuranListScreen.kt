@@ -32,6 +32,7 @@ import com.example.data.local.QuranRoomRepository
 import com.example.model.Surah
 import com.example.ui.theme.IslamicGold
 import com.example.ui.theme.IslamicGreen
+import kotlinx.coroutines.delay
 
 enum class QuranBrowseMode(val title: String) {
   SURAHS("السور (١١٤)"),
@@ -60,24 +61,28 @@ fun QuranListScreen(
   var browseMode by remember { mutableStateOf(QuranBrowseMode.SURAHS) }
   var selectedFilterTab by remember { mutableIntStateOf(0) }
 
-  val cleanQuery = remember(searchQuery) {
-    QuranRepository.normalizeArabic(searchQuery)
-  }
-
-  val matchingSurahs = remember(cleanQuery, surahs) {
-    if (cleanQuery.isBlank()) surahs
-    else {
-      surahs.filter {
-        QuranRepository.normalizeArabic(it.nameArabic).contains(cleanQuery) ||
-            it.nameEnglish.contains(cleanQuery, ignoreCase = true) ||
-            it.number.toString() == cleanQuery
-      }
+  // 300ms Debounce Mechanism for optimal search performance
+  var debouncedQuery by remember { mutableStateOf("") }
+  LaunchedEffect(searchQuery) {
+    if (searchQuery.isBlank()) {
+      debouncedQuery = ""
+    } else {
+      delay(300L)
+      debouncedQuery = searchQuery
     }
   }
 
-  val matchingAyahs = remember(searchQuery) {
-    if (searchQuery.trim().length >= 2) {
-      onSearchAyahs(searchQuery.trim())
+  // Weighted Surah Search: Surah names > Verse content > Surah/Verse numbers
+  val matchingSurahs = remember(debouncedQuery, surahs) {
+    if (debouncedQuery.isBlank()) surahs
+    else QuranRepository.searchSurahsWeighted(debouncedQuery)
+  }
+
+  // Weighted Ayah Search with debounced query
+  val matchingAyahs = remember(debouncedQuery) {
+    val trimmed = debouncedQuery.trim()
+    if (trimmed.length >= 2) {
+      onSearchAyahs(trimmed)
     } else {
       emptyList()
     }
@@ -88,135 +93,98 @@ fun QuranListScreen(
       .fillMaxSize()
       .padding(horizontal = 16.dp)
   ) {
-    Spacer(modifier = Modifier.height(10.dp))
+    Spacer(modifier = Modifier.height(6.dp))
 
-    // Unified Search Bar
+    // Unified Compact Search Bar (شريط بحث مصغر وأنيق وسريع)
     OutlinedTextField(
       value = searchQuery,
       onValueChange = { searchQuery = it },
       modifier = Modifier
         .fillMaxWidth()
+        .height(48.dp)
         .testTag("surah_search_input"),
-      placeholder = { Text("ابحث باسم السورة، رقمها، أو أي كلمة من أي آية...", fontSize = 13.sp) },
-      leadingIcon = { Icon(Icons.Default.Search, contentDescription = "بحث", tint = IslamicGreen) },
+      placeholder = { Text("بحث باسم السورة، رقمها، أو أي كلمة من أي آية...", fontSize = 12.sp) },
+      leadingIcon = { Icon(Icons.Default.Search, contentDescription = "بحث", tint = IslamicGreen, modifier = Modifier.size(19.dp)) },
       trailingIcon = {
         if (searchQuery.isNotEmpty()) {
-          IconButton(onClick = { searchQuery = "" }) {
-            Icon(Icons.Default.Clear, contentDescription = "مسح البحث", tint = Color.Gray)
+          IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(26.dp)) {
+            Icon(Icons.Default.Clear, contentDescription = "مسح البحث", tint = Color.Gray, modifier = Modifier.size(16.dp))
           }
         }
       },
-      shape = RoundedCornerShape(16.dp),
+      shape = RoundedCornerShape(12.dp),
       singleLine = true,
+      textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
       colors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = IslamicGreen,
-        unfocusedBorderColor = Color.LightGray.copy(alpha = 0.6f)
+        unfocusedBorderColor = Color.LightGray.copy(alpha = 0.5f)
       )
     )
 
-    // Main Screen Location & Prayer Times & Qibla Banner
+    // Main Screen Compact Location & Next Prayer Mini-Card (شريط مختصر وأنيق بحجم متناسق لا يزاحم واجهة المصحف)
     if (searchQuery.isBlank() && prayerTimes != null) {
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(6.dp))
       Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable { onOpenPrayersTab() },
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        border = BorderStroke(0.8.dp, IslamicGreen.copy(alpha = 0.25f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
       ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-          // City and Next Prayer Header
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
           Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Default.LocationOn, contentDescription = null, tint = IslamicGreen, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text = userLocation?.cityName ?: "موقعك الحالي",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-              )
-            }
+            Icon(Icons.Default.LocationOn, contentDescription = null, tint = IslamicGreen, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = userLocation?.cityName ?: "موقعك الحالي",
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1
+            )
+          }
 
-            val nextTime = when (prayerTimes.nextPrayerName) {
-              "الفجر" -> prayerTimes.fajr
-              "الشروق" -> prayerTimes.sunrise
-              "الظهر" -> prayerTimes.dhuhr
-              "العصر" -> prayerTimes.asr
-              "المغرب" -> prayerTimes.maghrib
-              "العشاء" -> prayerTimes.isha
-              else -> prayerTimes.fajr
-            }
+          val nextTime = when (prayerTimes.nextPrayerName) {
+            "الفجر" -> prayerTimes.fajr
+            "الشروق" -> prayerTimes.sunrise
+            "الظهر" -> prayerTimes.dhuhr
+            "العصر" -> prayerTimes.asr
+            "المغرب" -> prayerTimes.maghrib
+            "العشاء" -> prayerTimes.isha
+            else -> prayerTimes.fajr
+          }
+
+          Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
-              shape = RoundedCornerShape(8.dp),
+              shape = RoundedCornerShape(6.dp),
               color = IslamicGold.copy(alpha = 0.15f)
             ) {
               Text(
-                text = "الصلاة القادمة: ${prayerTimes.nextPrayerName} ($nextTime)",
+                text = "${prayerTimes.nextPrayerName}: $nextTime",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF795548),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                color = IslamicGreen,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
               )
             }
-          }
-
-          Spacer(modifier = Modifier.height(8.dp))
-
-          // Mini Prayer times row & Qibla
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Text("الفجر ${prayerTimes.fajr}", fontSize = 10.sp, color = Color.Gray)
-              Text("•", fontSize = 10.sp, color = Color.LightGray)
-              Text("الظهر ${prayerTimes.dhuhr}", fontSize = 10.sp, color = Color.Gray)
-              Text("•", fontSize = 10.sp, color = Color.Gray)
-              Text("العصر ${prayerTimes.asr}", fontSize = 10.sp, color = Color.Gray)
-              Text("•", fontSize = 10.sp, color = Color.Gray)
-              Text("المغرب ${prayerTimes.maghrib}", fontSize = 10.sp, color = Color.Gray)
-              Text("•", fontSize = 10.sp, color = Color.Gray)
-              Text("العشاء ${prayerTimes.isha}", fontSize = 10.sp, color = Color.Gray)
-            }
-          }
-
-          Spacer(modifier = Modifier.height(8.dp))
-
-          // Qibla direction glance
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.clickable { onOpenQiblaTab() }
-            ) {
-              Icon(Icons.Default.Explore, contentDescription = null, tint = IslamicGold, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              val qAngle = qiblaState?.qiblaDirection?.toInt() ?: 136
-              Text(
-                text = "القبلة: $qAngle° نحو مكة المكرمة",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = IslamicGreen
-              )
-            }
-
-            TextButton(
-              onClick = onOpenPrayersTab,
-              contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-            ) {
-              Text("كل المواقيت والأذان ←", fontSize = 11.sp, color = IslamicGreen)
-            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowForward,
+              contentDescription = "عرض المواقيت",
+              tint = Color.Gray,
+              modifier = Modifier.size(12.dp)
+            )
           }
         }
       }

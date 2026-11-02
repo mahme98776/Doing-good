@@ -103,4 +103,48 @@ interface QuranDao {
 
   @Query("UPDATE youtube_videos SET isDownloaded = :isDownloaded, localFilePath = :localFilePath WHERE id = :id")
   suspend fun updateVideoDownloadStatus(id: String, isDownloaded: Boolean, localFilePath: String?)
+
+  // Azkar Room Database & Novelty Tracking (تخزين الأذكار وتتبع عدم التكرار وضمان الجدة التامة)
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertZikrs(zikrs: List<ZikrEntity>)
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertZikr(zikr: ZikrEntity): Long
+
+  @Query("SELECT * FROM azkar_records ORDER BY id ASC")
+  fun getAllZikrs(): Flow<List<ZikrEntity>>
+
+  @Query("SELECT * FROM azkar_records WHERE category = :category ORDER BY id ASC")
+  fun getZikrsByCategory(category: String): Flow<List<ZikrEntity>>
+
+  @Query("SELECT COUNT(*) FROM azkar_records")
+  suspend fun getAzkarCount(): Int
+
+  @Query("SELECT COUNT(*) FROM azkar_records WHERE hasBeenSeen = 1")
+  fun getSeenAzkarCountFlow(): Flow<Int>
+
+  @Query("SELECT COUNT(*) FROM azkar_records WHERE hasBeenSeen = 0")
+  suspend fun getUnseenAzkarCount(): Int
+
+  @Query("SELECT * FROM azkar_records WHERE hasBeenSeen = 0 ORDER BY id ASC LIMIT 1")
+  suspend fun getNextUnseenZikr(): ZikrEntity?
+
+  @Query("SELECT * FROM azkar_records WHERE hasBeenSeen = 1 ORDER BY firstSeenTimestamp DESC LIMIT 1")
+  suspend fun getLatestSeenZikr(): ZikrEntity?
+
+  @Query("SELECT * FROM azkar_records WHERE hasBeenSeen = 1 ORDER BY firstSeenTimestamp DESC")
+  fun getAllSeenZikrs(): Flow<List<ZikrEntity>>
+
+  @Query("UPDATE azkar_records SET hasBeenSeen = 1, firstSeenTimestamp = :timestamp WHERE id = :id")
+  suspend fun markZikrAsSeen(id: Int, timestamp: Long)
+
+  @Query("UPDATE azkar_records SET remainingCount = :count WHERE id = :id")
+  suspend fun updateZikrCount(id: Int, count: Int)
+
+  @Query("UPDATE azkar_records SET isFavorite = :isFav WHERE id = :id")
+  suspend fun setZikrFavorite(id: Int, isFav: Boolean)
+
+  @Query("SELECT EXISTS(SELECT 1 FROM azkar_records WHERE textHash = :hash)")
+  suspend fun hasZikrWithHash(hash: String): Boolean
 }
+
